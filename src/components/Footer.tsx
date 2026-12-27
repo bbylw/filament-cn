@@ -9,7 +9,7 @@ export function Footer() {
           <div className="site-footer__brand">
             <LogoMark className="site-footer__mark" />
             <div>
-              <p className="site-footer__statement">把光，做成材质。</p>
+              <p className="site-footer__statement">把光，校准成帧。</p>
               <p className="site-footer__note">
                 Google 开源的实时 PBR 渲染引擎。Apache-2.0 许可，内容依据 v1.82.0 整理。
               </p>
@@ -53,12 +53,18 @@ export function Footer() {
         </div>
 
         <div className="site-footer__wordmark" aria-hidden="true">
-          FILAMENT
+          <img
+            src="./images/filament-logo-light.png"
+            alt=""
+            width="1002"
+            height="1287"
+            loading="lazy"
+          />
         </div>
 
         <div className="site-footer__bottom">
           <span>GOOGLE / OPEN SOURCE / APACHE-2.0</span>
-          <span>2026 / MATERIAL STUDIES</span>
+          <span>2026 / LIGHT BENCH</span>
           <a href="#top">回到顶部</a>
         </div>
       </div>

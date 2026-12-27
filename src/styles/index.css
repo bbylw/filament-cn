@@ -28,14 +28,16 @@
   --line-soft: rgba(23, 20, 15, 0.09);
   --line-light: rgba(237, 231, 219, 0.16);
   --sans:
-    "Instrument Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei",
-    sans-serif;
+    "Instrument Sans Variable", "Instrument Sans", "PingFang SC", "Hiragino Sans GB",
+    "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
   --serif:
     "Instrument Serif", "Filament Serif SC", "Noto Serif CJK SC", "Source Han Serif SC",
     "Songti SC", "SimSun", serif;
   --serif-cn:
     "Filament Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
-  --mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --mono:
+    "JetBrains Mono Variable", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono",
+    monospace;
   --shell: 1320px;
   --gutter: clamp(20px, 4vw, 56px);
   --ease: cubic-bezier(0.22, 0.68, 0.24, 1);

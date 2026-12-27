@@ -6,11 +6,36 @@ type Status = "idle" | "loading" | "ready" | "error";
 
 type FilamentModule = Record<string, any>;
 
+type LightMix = {
+  key: number;
+  ibl: number;
+  kelvin: number;
+};
+
 type ViewerControls = {
   applyPreset: (preset: PresetId) => void;
+  setMix: (mix: LightMix) => void;
   setAutoRotate: (value: boolean) => void;
   reset: () => void;
 };
+
+const DEFAULT_MIX: LightMix = { key: 1, ibl: 1, kelvin: (5600 - 2700) / 3800 };
+
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
+
+/** Approximate black-body colour, returned as linear RGB for Filament. */
+function kelvinToLinear(kelvin: number): [number, number, number] {
+  const t = kelvin / 100;
+  const r = t <= 66 ? 255 : 329.7 * (t - 60) ** -0.1332;
+  const g =
+    t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * (t - 60) ** -0.0755;
+  const b = t >= 66 ? 255 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  const toLinear = (channel: number) => {
+    const c = clamp01(channel / 255);
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return [toLinear(r), toLinear(g), toLinear(b)];
+}
 
 declare global {
   interface Window {
@@ -23,6 +48,7 @@ const presets: Record<
   {
     label: string;
     color: [number, number, number];
+    kelvin: number;
     direction: [number, number, number];
     intensity: number;
     ibl: number;
@@ -32,6 +58,7 @@ const presets: Record<
   daylight: {
     label: "日光",
     color: [1, 0.93, 0.82],
+    kelvin: 5600,
     direction: [-0.35, -0.82, -0.45],
     intensity: 108000,
     ibl: 30000,
@@ -40,6 +67,7 @@ const presets: Record<
   tungsten: {
     label: "钨丝",
     color: [1, 0.68, 0.4],
+    kelvin: 3200,
     direction: [0.5, -0.72, -0.32],
     intensity: 92000,
     ibl: 24000,
@@ -48,6 +76,7 @@ const presets: Record<
   studio: {
     label: "棚拍",
     color: [1, 0.97, 0.92],
+    kelvin: 4300,
     direction: [-0.18, -0.55, -0.82],
     intensity: 145000,
     ibl: 38000,
@@ -99,6 +128,7 @@ export function FilamentViewer() {
   const [status, setStatus] = useState<Status>("idle");
   const [errorMessage, setErrorMessage] = useState("");
   const [preset, setPreset] = useState<PresetId>("daylight");
+  const [mix, setMix] = useState<LightMix>(DEFAULT_MIX);
   const [autoRotate, setAutoRotate] = useState(true);
 
   useEffect(() => {
@@ -194,6 +224,20 @@ export function FilamentViewer() {
     controlsRef.current?.applyPreset(preset);
   }, [preset]);
 
+  useEffect(() => {
+    if (status === "ready") controlsRef.current?.setMix(mix);
+  }, [mix, status]);
+
+  const updateMix = (patch: Partial<LightMix>) => {
+    setMix((current) => ({ ...current, ...patch }));
+  };
+
+  const resetLight = () => {
+    setPreset("daylight");
+    setMix(DEFAULT_MIX);
+    controlsRef.current?.reset();
+  };
+
   return (
     <figure className={`viewer viewer--${status}`}>
       <div className="viewer__frame">
@@ -215,54 +259,9 @@ export function FilamentViewer() {
           aria-label="可交互的 Filament 实时渲染画面。拖动旋转，滚轮缩放，方向键微调。"
         />
 
-        <div className="viewer__top">
-          <span className="live-tag">
-            <span className="live-tag__dot" />
-            LIVE RENDER
-          </span>
-          <span className="mono-label">FILAMENT 1.82.0 / WEBGL 2</span>
-        </div>
-
-        <div className="viewer__bottom">
-          <div className="viewer__hint">
-            <span>拖动旋转</span>
-            <span>滚轮缩放</span>
-          </div>
-          <div className="viewer__controls" aria-label="渲染控制">
-            <div className="segmented" role="group" aria-label="切换光照">
-              {(Object.keys(presets) as PresetId[]).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={preset === key ? "is-active" : ""}
-                  aria-pressed={preset === key}
-                  onClick={() => setPreset(key)}
-                  disabled={status !== "ready"}
-                >
-                  {presets[key].label}
-                </button>
-              ))}
-            </div>
-            <button
-              className="icon-button"
-              type="button"
-              onClick={() => setAutoRotate((value) => !value)}
-              aria-pressed={autoRotate}
-              aria-label={autoRotate ? "暂停自动旋转" : "开始自动旋转"}
-              disabled={status !== "ready"}
-            >
-              <span className={`icon-pause${autoRotate ? " is-on" : ""}`} aria-hidden="true" />
-            </button>
-            <button
-              className="icon-button"
-              type="button"
-              onClick={() => controlsRef.current?.reset()}
-              aria-label="复位视角"
-              disabled={status !== "ready"}
-            >
-              <span className="icon-reset" aria-hidden="true" />
-            </button>
-          </div>
+        <div className="viewer__hint viewer__hint--overlay">
+          <span>DRAG TO ROTATE</span>
+          <span>SCROLL TO ZOOM</span>
         </div>
 
         {!active && (
@@ -294,6 +293,108 @@ export function FilamentViewer() {
           </div>
         )}
       </div>
+
+      <div className="viewer__console">
+        <div className="viewer__console-head">
+          <span className="mono-label">LIGHT BENCH / CONTROL</span>
+          <span className="mono-label">{status === "ready" ? "LIVE / 60 FPS" : "STANDBY"}</span>
+        </div>
+
+        <div className="viewer__console-grid">
+          <div className="viewer__source">
+            <span className="control-label">LIGHT SOURCE</span>
+            <div className="segmented segmented--light" role="group" aria-label="切换光照">
+              {(Object.keys(presets) as PresetId[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={preset === key ? "is-active" : ""}
+                  aria-pressed={preset === key}
+                  onClick={() => {
+                    setPreset(key);
+                    setMix((value) => ({ ...value, kelvin: (presets[key].kelvin - 2700) / 3800 }));
+                  }}
+                  disabled={status !== "ready"}
+                >
+                  {presets[key].label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="viewer__sliders">
+            <label className="light-slider">
+              <span>
+                <span>KEY / 主光</span>
+                <output>{Math.round(mix.key * 100)}%</output>
+              </span>
+              <input
+                type="range"
+                min="0.2"
+                max="2"
+                step="0.01"
+                value={mix.key}
+                onChange={(event) => updateMix({ key: Number(event.target.value) })}
+                disabled={status !== "ready"}
+              />
+            </label>
+            <label className="light-slider">
+              <span>
+                <span>IBL / 环境</span>
+                <output>{Math.round(mix.ibl * 100)}%</output>
+              </span>
+              <input
+                type="range"
+                min="0"
+                max="2"
+                step="0.01"
+                value={mix.ibl}
+                onChange={(event) => updateMix({ ibl: Number(event.target.value) })}
+                disabled={status !== "ready"}
+              />
+            </label>
+            <label className="light-slider">
+              <span>
+                <span>KELVIN / 色温</span>
+                <output>{Math.round(2700 + mix.kelvin * 3800)}K</output>
+              </span>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                aria-label="灯光色温"
+                value={mix.kelvin}
+                onChange={(event) => updateMix({ kelvin: Number(event.target.value) })}
+                disabled={status !== "ready"}
+              />
+            </label>
+          </div>
+
+          <div className="viewer__console-actions">
+            <button
+              className="icon-button"
+              type="button"
+              onClick={() => setAutoRotate((value) => !value)}
+              aria-pressed={autoRotate}
+              aria-label={autoRotate ? "暂停自动旋转" : "开始自动旋转"}
+              disabled={status !== "ready"}
+            >
+              <span className={`icon-pause${autoRotate ? " is-on" : ""}`} aria-hidden="true" />
+            </button>
+            <button
+              className="icon-button"
+              type="button"
+              onClick={resetLight}
+              aria-label="复位灯光与视角"
+              disabled={status !== "ready"}
+            >
+              <span className="icon-reset" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </div>
+
       <figcaption className="viewer__caption">
         <span>FLIGHT HELMET / 94,722 TRIANGLES</span>
         <span>浏览器本地渲染 · 无视频 · 无预录</span>
@@ -326,6 +427,7 @@ function buildScene(
 
   const ibl = engine.createIblFromKtx1(iblUrl);
   scene.setIndirectLight(ibl);
+  scene.setSkybox(null);
   ibl.setIntensity(presets.daylight.ibl);
 
   const sunEntity = F.EntityManager.get().create();
@@ -375,7 +477,7 @@ function buildScene(
 
   let yaw = 0.4;
   let pitch = 0.02;
-  let zoom = 1.84;
+  let zoom = 1.72;
   let targetYaw = yaw;
   let targetPitch = pitch;
   let targetZoom = zoom;
@@ -386,6 +488,18 @@ function buildScene(
   let resumeAt = 0;
   let frame = 0;
   let visible = true;
+  let currentPreset = presets.daylight;
+  let currentMix: LightMix = { ...DEFAULT_MIX };
+
+  const applyLighting = () => {
+    lightManager.setColor(sunInstance, kelvinToLinear(2700 + currentMix.kelvin * 3800));
+    lightManager.setIntensity(sunInstance, currentPreset.intensity * currentMix.key);
+    lightManager.setDirection(sunInstance, currentPreset.direction);
+    ibl.setIntensity(currentPreset.ibl * currentMix.ibl);
+    renderer.setClearOptions({ clearColor: currentPreset.clear, clear: true });
+  };
+
+  applyLighting();
 
   const updateCamera = () => {
     const horizontal = Math.sin(targetYaw) * zoom * Math.cos(targetPitch);
@@ -397,18 +511,18 @@ function buildScene(
   const reset = () => {
     targetYaw = 0.4;
     targetPitch = 0.02;
-    targetZoom = 1.84;
+    targetZoom = 1.72;
     resumeAt = performance.now() + 1400;
   };
 
   controlsRef.current = {
     applyPreset: (id: PresetId) => {
-      const next = presets[id];
-      lightManager.setColor(sunInstance, next.color);
-      lightManager.setIntensity(sunInstance, next.intensity);
-      lightManager.setDirection(sunInstance, next.direction);
-      ibl.setIntensity(next.ibl);
-      renderer.setClearOptions({ clearColor: next.clear, clear: true });
+      currentPreset = presets[id];
+      applyLighting();
+    },
+    setMix: (next: LightMix) => {
+      currentMix = { ...next };
+      applyLighting();
     },
     setAutoRotate: (value: boolean) => {
       autoRotate = value;

@@ -8,13 +8,23 @@ type HeaderProps = {
 
 export function Header({ active }: HeaderProps) {
   const [scrolled, setScrolled] = useState(false);
+  const [onDark, setOnDark] = useState(true);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 18);
+    const onScroll = () => {
+      const offset = window.scrollY;
+      const hero = document.querySelector<HTMLElement>(".hero");
+      setScrolled(offset > 18);
+      setOnDark(offset < (hero?.offsetHeight ?? window.innerHeight) - 84);
+    };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
   }, []);
 
   useEffect(() => {
@@ -36,7 +46,9 @@ export function Header({ active }: HeaderProps) {
       <a className="skip-link" href="#main">
         跳到主要内容
       </a>
-      <header className={`site-header${scrolled ? " is-scrolled" : ""}${open ? " is-open" : ""}`}>
+      <header
+        className={`site-header${scrolled ? " is-scrolled" : ""}${onDark ? " is-on-dark" : ""}${open ? " is-open" : ""}`}
+      >
         <div className="shell site-header__inner">
           <a className="brand" href="#top" aria-label="Filament 首页">
             <LogoMark className="brand__mark" />

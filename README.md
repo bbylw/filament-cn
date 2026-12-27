@@ -1,6 +1,6 @@
 # Filament
 
-Filament 是 Google 开源的实时 PBR 渲染引擎。这个项目是它的独立介绍页，用真实的 Filament WebAssembly 运行时在首屏渲染 FlightHelmet，并把引擎的光照、材质、平台与版本信息组织成一套可浏览的视觉叙事。
+Filament 是 Google 开源的实时 PBR 渲染引擎。这个项目以「LIGHT BENCH / 光学校准台」为视觉概念：首屏用官方 Filament WebAssembly 运行时实时渲染 FlightHelmet，右侧灯控台可调主光、环境与色温；正文把光照、材质、平台与版本信息组织成一套可浏览的物理叙事。
 
 ## 技术栈
 
@@ -26,11 +26,11 @@ pnpm preview
 
 ## 页面结构
 
-- 首屏：Filament 实时渲染的 FlightHelmet，可拖动旋转、滚轮缩放、切换三种光照
-- 引擎：小运行时、物理正确、跨平台三条设计约束
+- 首屏：LIGHT BENCH 光室，Filament 实时渲染的 FlightHelmet，可拖动旋转、滚轮缩放、切换三种光照，并实时调整主光、环境光与色温
+- 引擎：小运行时、物理正确、跨平台三条设计约束，配有 BRDF 光路图
 - 渲染：Bistro 官方示例、Clustered Forward、PBR、阴影与 HDR 后处理
-- 材质：金属、清漆、布料、次表面四种材质模型与 `.mat` 代码
-- 平台：Android、iOS、Linux、macOS、Windows、Web 与后端矩阵
+- 材质：金属、清漆、布料、次表面四种材质模型、CSS 材质球与 `.mat` 代码
+- 平台：Android、iOS、Linux、macOS、Windows、Web 与后端矩阵，配有平台线稿标识
 - 版本：v1.82.0 的 SRE 常量、VSM 变体过滤、SkipFrameHint 与 SPIR-V 体积优化
 - 入门：Android、iOS、C++、Web 的依赖与生命周期代码
 

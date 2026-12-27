@@ -1,5 +1,8 @@
 import { useEffect, useRef } from "react";
+import { FilamentBulb } from "./components/FilamentBulb";
+import { BrdfDiagram } from "./components/BrdfDiagram";
 import { FilamentViewer } from "./components/FilamentViewer";
+import { PlatformGlyph } from "./components/PlatformGlyph";
 import { Footer } from "./components/Footer";
 import { Header } from "./components/Header";
 import { MaterialLab } from "./components/MaterialLab";
@@ -127,40 +130,46 @@ export default function App() {
 
       <main id="main">
         <section className="hero" id="top">
-          <div className="hero__ghost" aria-hidden="true">
-            MATERIAL
+          <div className="hero__bulb-wrap" aria-hidden="true">
+            <FilamentBulb className="hero__bulb" />
           </div>
+          <div className="hero__beam" aria-hidden="true" />
+
           <div className="shell hero__grid">
             <div className="hero__copy">
               <div className="hero__eyebrow" data-reveal>
                 <span className="eyebrow">GOOGLE / OPEN SOURCE</span>
                 <span className="hero__eyebrow-rule" />
-                <span className="mono-label">REAL-TIME PBR</span>
+                <span className="mono-label">LIGHT BENCH / 001</span>
               </div>
 
               <h1 className="hero__title" data-reveal>
-                <span className="hero__line">把光，</span>
-                <span className="hero__line hero__line--offset">
-                  做成<em>材质</em>。
+                <span className="hero__line">光，</span>
+                <span className="hero__line hero__line--offset">可以被</span>
+                <span className="hero__line hero__line--far">
+                  <em>测量</em>。
                 </span>
               </h1>
 
+              <p className="hero__latin" data-reveal>
+                LIGHT, MEASURED.
+              </p>
+
               <p className="hero__lede" data-reveal>
-                Filament 是 Google
-                开源的实时渲染引擎。以极小的运行时、物理正确的光照与材质，把主机级画面带到
-                Android、iOS、桌面和 Web。
+                Filament 把光照、材质与像素，变成一条可验证的物理管线。Google 开源的实时 PBR
+                引擎，让同一束光落在手机、桌面与 Web 上。
               </p>
 
               <div className="hero__actions" data-reveal>
                 <a className="button button--solid" href="#rendering">
-                  看它实时渲染
+                  进入光室
                 </a>
                 <a className="button button--ghost" href="#start">
                   开始集成
                 </a>
               </div>
 
-              <dl className="hero__meta" data-reveal>
+              <dl className="hero__meta">
                 <div>
                   <dt>VERSION</dt>
                   <dd>1.82.0</dd>
@@ -177,14 +186,32 @@ export default function App() {
             </div>
 
             <div className="hero__stage" data-reveal>
+              <div className="hero__stage-head">
+                <span className="mono-label">SPECIMEN / 01</span>
+                <span className="hero__stage-status">
+                  <span className="live-tag__dot" aria-hidden="true" />
+                  FLIGHT HELMET / LIVE
+                </span>
+              </div>
               <FilamentViewer />
             </div>
           </div>
 
           <div className="shell hero__foot">
-            <span className="mono-label">SCROLL TO EXPLORE</span>
-            <span className="hero__foot-line" />
-            <span className="mono-label">MATERIAL / LIGHT / PIXEL</span>
+            <span className="mono-label">LIGHT / MATERIAL / PIXEL</span>
+            <div className="hero__spectrum" aria-hidden="true">
+              <span className="hero__spectrum-bar" />
+              <span className="hero__spectrum-labels">
+                <span>2000K</span>
+                <i />
+                <span>3200K</span>
+                <i />
+                <span>5600K</span>
+                <i />
+                <span>6500K</span>
+              </span>
+            </div>
+            <span className="mono-label">SCROLL / 02</span>
           </div>
         </section>
 
@@ -195,7 +222,9 @@ export default function App() {
             <div className="engine__grid">
               <div className="engine__statement" data-reveal>
                 <h2>
-                  小，是设计目标。
+                  小，
+                  <br />
+                  是设计目标。
                   <br />
                   <em>物理正确，</em>
                   <br />
@@ -206,6 +235,11 @@ export default function App() {
                   <br />
                   PHYSICALLY CORRECT BY DEFAULT.
                 </p>
+
+                <figure className="engine__diagram" data-reveal>
+                  <BrdfDiagram />
+                  <figcaption>LIGHT PATH / 一束光如何离开表面</figcaption>
+                </figure>
               </div>
 
               <div className="engine__body">
@@ -364,6 +398,9 @@ export default function App() {
                     <span className="mono-label">{platform.index}</span>
                     <span className="platform-card__dot" aria-hidden="true" />
                   </div>
+                  <span className="platform-card__glyph">
+                    <PlatformGlyph name={platform.name} />
+                  </span>
                   <h3>{platform.name}</h3>
                   <p>{platform.backend}</p>
                   <span>{platform.api}</span>
