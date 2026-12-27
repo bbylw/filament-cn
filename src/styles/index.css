@@ -1155,6 +1155,27 @@ button:disabled {
   border-bottom: 1px solid var(--accent);
 }
 
+.viewer__error-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 4px;
+}
+
+.viewer__error-actions button {
+  padding: 0;
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-underline-offset: 4px;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
 .viewer__caption {
   display: flex;
   justify-content: space-between;

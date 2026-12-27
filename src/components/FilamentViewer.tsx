@@ -110,6 +110,50 @@ function supportsWebGL2() {
   }
 }
 
+async function loadCompressedAsset(url: string, nativeFetch: typeof fetch) {
+  if (typeof DecompressionStream === "undefined") return null;
+  try {
+    const response = await nativeFetch(`${url}.gz`, { cache: "force-cache" });
+    if (!response.ok || !response.body) return null;
+    const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
+    return await new Response(stream).arrayBuffer();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The IBL is 2 MB uncompressed and GitHub Pages does not compress .ktx files.
+ * Serve the precompressed copy while Filament requests the canonical URL.
+ */
+async function withCompressedIbl<T>(iblUrl: string, run: () => Promise<T>) {
+  const nativeFetch = window.fetch.bind(window);
+  const compressed = loadCompressedAsset(iblUrl, nativeFetch);
+  let served = false;
+
+  const patchedFetch: typeof window.fetch = async (input, init) => {
+    const target =
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (!served && target.endsWith("/default_env_ibl.ktx")) {
+      const buffer = await compressed;
+      if (buffer) {
+        served = true;
+        return new Response(buffer, {
+          headers: { "Content-Type": "application/octet-stream" },
+        });
+      }
+    }
+    return nativeFetch(input, init);
+  };
+
+  window.fetch = patchedFetch;
+  try {
+    return await run();
+  } finally {
+    if (window.fetch === patchedFetch) window.fetch = nativeFetch;
+  }
+}
+
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
@@ -152,18 +196,25 @@ export function FilamentViewer() {
         const meshUrl = asset("models/helmet/FlightHelmet.gltf");
         const iblUrl = asset("models/helmet/default_env/default_env_ibl.ktx");
 
-        await new Promise<void>((resolve, reject) => {
-          const timeout = window.setTimeout(() => reject(new Error("Filament 初始化超时")), 30000);
-          try {
-            F.init([meshUrl, iblUrl], () => {
-              window.clearTimeout(timeout);
-              resolve();
-            });
-          } catch (error) {
-            window.clearTimeout(timeout);
-            reject(error);
-          }
-        });
+        await withCompressedIbl(
+          iblUrl,
+          () =>
+            new Promise<void>((resolve, reject) => {
+              const timeout = window.setTimeout(
+                () => reject(new Error("Filament 初始化超时")),
+                60000,
+              );
+              try {
+                F.init([meshUrl, iblUrl], () => {
+                  window.clearTimeout(timeout);
+                  resolve();
+                });
+              } catch (error) {
+                window.clearTimeout(timeout);
+                reject(error);
+              }
+            }),
+        );
 
         if (disposed) return;
 
@@ -203,7 +254,11 @@ export function FilamentViewer() {
       } catch (error) {
         if (disposed) return;
         console.error("Filament boot failed", error);
-        setErrorMessage(error instanceof Error ? (error.stack ?? error.message) : "未知错误");
+        setErrorMessage(
+          error instanceof Error && error.message.includes("WebGL 2")
+            ? "当前浏览器没有提供 WebGL 2，实时画面无法启动。"
+            : "运行时没有在当前网络完成加载。可以重新加载页面，或查看官方 Web 示例。",
+        );
         setStatus("error");
       }
     };
@@ -277,19 +332,24 @@ export function FilamentViewer() {
         {active && status === "loading" && (
           <div className="viewer__loading" role="status" aria-live="polite">
             <span className="viewer__spinner" aria-hidden="true" />
-            <span>正在编译着色器</span>
-            <small>载入 94,722 三角形与 512px 材质</small>
+            <span>正在装载运行时</span>
+            <small>首次加载约 5 MB，之后会使用浏览器缓存</small>
           </div>
         )}
 
         {status === "error" && (
           <div className="viewer__error" role="status">
             <span className="mono-label">RENDER FALLBACK</span>
-            <strong>实时渲染未启动</strong>
-            <p>{errorMessage || "当前环境缺少 WebGL 2 支持。"}</p>
-            <a href="https://google.github.io/filament/web/" target="_blank" rel="noreferrer">
-              查看官方 Web 示例
-            </a>
+            <strong>实时预览未就绪</strong>
+            <p>{errorMessage || "当前环境无法启动实时画面。"}</p>
+            <div className="viewer__error-actions">
+              <button type="button" onClick={() => window.location.reload()}>
+                重新加载
+              </button>
+              <a href="https://google.github.io/filament/web/" target="_blank" rel="noreferrer">
+                官方 Web 示例
+              </a>
+            </div>
           </div>
         )}
       </div>
