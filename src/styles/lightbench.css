@@ -636,6 +636,30 @@ body {
   background: rgba(8, 7, 5, 0.88);
 }
 
+.viewer__error {
+  inset: auto 18px 18px auto;
+  width: min(300px, calc(100% - 36px));
+  padding: 15px 16px;
+  gap: 6px;
+  border: 1px solid rgba(244, 238, 226, 0.18);
+}
+
+.viewer__error strong {
+  font-size: 20px;
+  line-height: 1.25;
+}
+
+.viewer__error p {
+  max-width: none;
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.viewer__error-actions {
+  gap: 16px;
+  margin-top: 5px;
+}
+
 .viewer__console {
   position: relative;
   margin-top: 17px;
