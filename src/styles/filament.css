@@ -1731,39 +1731,52 @@ ol {
 .specimen-shelf {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 12px;
-  padding: 18px 0;
+  gap: 8px;
+  padding: 6px 0 0;
   border-top: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
 }
 
 .specimen-cell {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 12px 6px;
-  border-radius: 8px;
-  border: 1px solid transparent;
+  padding: 10px 6px 18px;
+  border-radius: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: var(--chamber);
   transition:
-    border-color 0.2s ease,
-    background-color 0.2s ease;
+    border-color 0.24s ease,
+    background-color 0.24s ease;
 }
 
 .specimen-cell:hover {
-  background: rgba(244, 238, 228, 0.03);
+  background: rgba(244, 238, 228, 0.025);
 }
 
 .specimen-cell.is-active {
-  border-color: rgba(var(--filament-rgb), 0.55);
-  background: rgba(var(--filament-rgb), 0.06);
+  border-bottom-color: var(--filament-color);
+  background: linear-gradient(
+    180deg,
+    rgba(244, 238, 228, 0) 42%,
+    rgba(var(--filament-rgb), 0.065) 100%
+  );
 }
 
 .specimen-cell__orb {
-  width: 92px;
-  height: 92px;
+  width: 100%;
+  max-width: 176px;
+  aspect-ratio: 1 / 1;
   display: grid;
   place-items: center;
+  transition: transform 0.3s var(--ease);
+}
+
+.specimen-cell:hover .specimen-cell__orb {
+  transform: translateY(-2px);
 }
 
 .specimen-cell__orb canvas {
@@ -1774,13 +1787,19 @@ ol {
 .specimen-cell strong {
   font-size: 13px;
   font-weight: 600;
+  color: var(--ink-2);
+  transition: color 0.2s ease;
+}
+
+.specimen-cell.is-active strong,
+.specimen-cell:hover strong {
   color: var(--ink);
 }
 
 .specimen-cell small {
   font-family: var(--mono);
   font-size: 9.5px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.09em;
   color: var(--dim);
 }
 
@@ -1799,38 +1818,71 @@ ol {
 }
 
 .inspector__stage {
-  padding: 20px;
+  padding: 18px 20px 16px;
   border-radius: 10px;
   background: var(--bench);
   border: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.inspector__stage-top {
+.inspector__stage-top,
+.inspector__stage-foot {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.inspector__stage-foot {
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+
+.stage-switch {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.stage-switch button {
+  padding: 4px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+  transition:
+    border-color 0.2s ease,
+    color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.stage-switch--compact button {
+  padding: 3px 9px;
+  font-size: 11px;
+}
+
+.stage-switch button:hover {
+  border-color: var(--rule-strong);
+  color: var(--ink);
+}
+
+.stage-switch button.is-active {
+  border-color: var(--filament-color);
+  background: rgba(var(--filament-rgb), 0.12);
+  color: var(--ink);
 }
 
 .inspector__canvas-box {
   position: relative;
   display: grid;
   place-items: center;
-  padding: 12px 0;
-}
-
-.inspector__shadow {
-  position: absolute;
-  bottom: 10px;
-  width: 58%;
-  height: 22px;
-  border-radius: 50%;
-  background: radial-gradient(ellipse, rgba(0, 0, 0, 0.72), transparent 72%);
-  pointer-events: none;
 }
 
 .inspector__canvas {
   position: relative;
-  width: min(100%, 330px);
+  width: min(100%, 400px);
   aspect-ratio: 1 / 1;
   cursor: grab;
   touch-action: none;
@@ -1838,13 +1890,6 @@ ol {
 
 .inspector__canvas:active {
   cursor: grabbing;
-}
-
-.inspector__hint {
-  text-align: center;
-  font-family: var(--mono);
-  font-size: 10.5px;
-  color: var(--dim);
 }
 
 /* BRDF Polar Lobe Plot */
@@ -2982,8 +3027,9 @@ ol {
   }
 
   .specimen-cell__orb {
-    width: 78px;
-    height: 78px;
+    width: 100%;
+    max-width: 156px;
+    height: auto;
   }
 
   .platform-row {
