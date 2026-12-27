@@ -1,28 +1,22 @@
 import { useEffect, useState } from "react";
 import { sections, type SectionId } from "./site";
 
-export function useScrollSpy() {
-  const [active, setActive] = useState<SectionId>("engine");
+export function useScrollSpy(): SectionId | null {
+  const [active, setActive] = useState<SectionId | null>(null);
 
   useEffect(() => {
-    const nodes = sections
-      .map((section) => document.getElementById(section.id))
-      .filter((node): node is HTMLElement => node !== null);
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-        if (visible?.target.id) {
-          setActive(visible.target.id as SectionId);
-        }
-      },
-      { rootMargin: "-34% 0px -52% 0px", threshold: [0.01, 0.15, 0.35] },
-    );
-
-    nodes.forEach((node) => observer.observe(node));
-    return () => observer.disconnect();
+    const onScroll = () => {
+      const y = window.scrollY + window.innerHeight * 0.32;
+      let current: SectionId | null = null;
+      for (const s of sections) {
+        const el = document.getElementById(s.id);
+        if (el && el.offsetTop <= y) current = s.id;
+      }
+      setActive(current);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   return active;

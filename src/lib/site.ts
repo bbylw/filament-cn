@@ -13,12 +13,11 @@ export const links = {
 };
 
 export const sections = [
-  { id: "engine", index: "01", label: "引擎" },
-  { id: "rendering", index: "02", label: "渲染" },
-  { id: "materials", index: "03", label: "材质" },
-  { id: "platforms", index: "04", label: "平台" },
-  { id: "release", index: "05", label: "版本" },
-  { id: "start", index: "06", label: "入门" },
+  { id: "pipeline", index: "01", label: "成像管线", en: "IMAGE PIPELINE" },
+  { id: "materials", index: "02", label: "材质光学", en: "MATERIAL OPTICS" },
+  { id: "platforms", index: "03", label: "跨端后端", en: "BACKENDS" },
+  { id: "release", index: "04", label: "版本演进", en: "RELEASE" },
+  { id: "start", index: "05", label: "快速开始", en: "QUICKSTART" },
 ] as const;
 
 export type SectionId = (typeof sections)[number]["id"];

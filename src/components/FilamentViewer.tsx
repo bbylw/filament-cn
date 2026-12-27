@@ -1,54 +1,41 @@
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 import { asset } from "../lib/site";
+import { kelvinHex } from "../lib/ggxSphere";
 
-type PresetId = "daylight" | "tungsten" | "studio";
+export type PresetId = "daylight" | "tungsten" | "studio" | "moonlight";
+export type ToneMappingId = "ACES" | "AGX" | "PBR_NEUTRAL" | "FILMIC";
 type Status = "idle" | "loading" | "ready" | "error";
 
 type FilamentModule = Record<string, any>;
 
-type LightMix = {
+export type BenchLight = {
+  preset: PresetId;
+  kelvin: number;
   key: number;
   ibl: number;
-  kelvin: number;
+  azimuth: number;
+  ev: number;
+  toneMapping: ToneMappingId;
 };
 
-type ViewerControls = {
-  applyPreset: (preset: PresetId) => void;
-  setMix: (mix: LightMix) => void;
-  setAutoRotate: (value: boolean) => void;
-  reset: () => void;
+export const DEFAULT_LIGHT: BenchLight = {
+  preset: "daylight",
+  kelvin: 5600,
+  key: 1,
+  ibl: 1,
+  azimuth: 0,
+  ev: 0,
+  toneMapping: "ACES",
 };
 
-const DEFAULT_MIX: LightMix = { key: 1, ibl: 1, kelvin: (5600 - 2700) / 3800 };
-
-const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
-
-/** Approximate black-body colour, returned as linear RGB for Filament. */
-function kelvinToLinear(kelvin: number): [number, number, number] {
-  const t = kelvin / 100;
-  const r = t <= 66 ? 255 : 329.7 * (t - 60) ** -0.1332;
-  const g =
-    t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * (t - 60) ** -0.0755;
-  const b = t >= 66 ? 255 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
-  const toLinear = (channel: number) => {
-    const c = clamp01(channel / 255);
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  return [toLinear(r), toLinear(g), toLinear(b)];
-}
-
-declare global {
-  interface Window {
-    Filament?: FilamentModule;
-  }
-}
-
-const presets: Record<
+export const LIGHT_PRESETS: Record<
   PresetId,
   {
     label: string;
-    color: [number, number, number];
+    en: string;
     kelvin: number;
+    lux: number;
+    color: [number, number, number];
     direction: [number, number, number];
     intensity: number;
     ibl: number;
@@ -56,33 +43,86 @@ const presets: Record<
   }
 > = {
   daylight: {
-    label: "日光",
-    color: [1, 0.93, 0.82],
+    label: "正午日光",
+    en: "D65 SUN",
     kelvin: 5600,
+    lux: 108000,
+    color: [1, 0.93, 0.82],
     direction: [-0.35, -0.82, -0.45],
     intensity: 108000,
     ibl: 30000,
-    clear: [0.024, 0.021, 0.018, 1],
+    clear: [0.018, 0.019, 0.024, 1],
   },
   tungsten: {
-    label: "钨丝",
-    color: [1, 0.68, 0.4],
-    kelvin: 3200,
+    label: "钨丝暖灯",
+    en: "TUNGSTEN",
+    kelvin: 2900,
+    lux: 82000,
+    color: [1, 0.64, 0.34],
     direction: [0.5, -0.72, -0.32],
     intensity: 92000,
-    ibl: 24000,
-    clear: [0.025, 0.019, 0.016, 1],
+    ibl: 22000,
+    clear: [0.028, 0.017, 0.011, 1],
   },
   studio: {
-    label: "棚拍",
-    color: [1, 0.97, 0.92],
+    label: "柔光影棚",
+    en: "STUDIO",
     kelvin: 4300,
+    lux: 145000,
+    color: [1, 0.97, 0.92],
     direction: [-0.18, -0.55, -0.82],
     intensity: 145000,
     ibl: 38000,
-    clear: [0.018, 0.017, 0.016, 1],
+    clear: [0.016, 0.018, 0.021, 1],
+  },
+  moonlight: {
+    label: "冷蓝天光",
+    en: "COOL SKY",
+    kelvin: 8600,
+    lux: 36000,
+    color: [0.52, 0.74, 1],
+    direction: [0.42, -0.62, -0.5],
+    intensity: 36000,
+    ibl: 18000,
+    clear: [0.009, 0.016, 0.03, 1],
   },
 };
+
+export const TONE_OPTIONS: { id: ToneMappingId; label: string }[] = [
+  { id: "ACES", label: "ACES" },
+  { id: "AGX", label: "AgX" },
+  { id: "PBR_NEUTRAL", label: "Neutral" },
+  { id: "FILMIC", label: "Filmic" },
+];
+
+type ViewerControls = {
+  apply: (s: BenchLight) => void;
+  setAutoRotate: (value: boolean) => void;
+  resetView: () => void;
+};
+
+function kelvinToLinear(kelvin: number): [number, number, number] {
+  const t = kelvin / 100;
+  const r = t <= 66 ? 255 : 329.7 * (t - 60) ** -0.1332;
+  const g =
+    t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * (t - 60) ** -0.0755;
+  const b = t >= 66 ? 255 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  const toLinear = (channel: number) => {
+    const c = Math.min(1, Math.max(0, channel / 255));
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return [toLinear(r), toLinear(g), toLinear(b)];
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+declare global {
+  interface Window {
+    Filament?: FilamentModule;
+  }
+}
 
 let scriptPromise: Promise<void> | null = null;
 
@@ -122,10 +162,6 @@ async function loadCompressedAsset(url: string, nativeFetch: typeof fetch) {
   }
 }
 
-/**
- * The IBL is 2 MB uncompressed and GitHub Pages does not compress .ktx files.
- * Serve the precompressed copy while Filament requests the canonical URL.
- */
 async function withCompressedIbl<T>(iblUrl: string, run: () => Promise<T>) {
   const nativeFetch = window.fetch.bind(window);
   const compressed = loadCompressedAsset(iblUrl, nativeFetch);
@@ -154,26 +190,28 @@ async function withCompressedIbl<T>(iblUrl: string, run: () => Promise<T>) {
   }
 }
 
-function clamp(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value));
-}
+type Props = {
+  light: BenchLight;
+  onChange: (patch: Partial<BenchLight>) => void;
+  onPreset: (preset: PresetId) => void;
+};
 
-export function FilamentViewer() {
+export function FilamentViewer({ light, onChange, onPreset }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const controlsRef = useRef<ViewerControls | null>(null);
   const startedRef = useRef(false);
+  const [canWebGL2] = useState(() => supportsWebGL2());
   const [active, setActive] = useState(() => {
     if (typeof window === "undefined") return false;
     return (
+      canWebGL2 &&
       window.matchMedia("(min-width: 900px)").matches &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches
     );
   });
   const [status, setStatus] = useState<Status>("idle");
-  const [errorMessage, setErrorMessage] = useState("");
-  const [preset, setPreset] = useState<PresetId>("daylight");
-  const [mix, setMix] = useState<LightMix>(DEFAULT_MIX);
   const [autoRotate, setAutoRotate] = useState(true);
+  const [noticeDismissed, setNoticeDismissed] = useState(false);
 
   useEffect(() => {
     if (!active || startedRef.current) return;
@@ -185,9 +223,7 @@ export function FilamentViewer() {
 
     const boot = async () => {
       try {
-        if (!supportsWebGL2()) {
-          throw new Error("当前浏览器未提供 WebGL 2");
-        }
+        if (!supportsWebGL2()) throw new Error("当前浏览器未提供 WebGL 2");
         await loadFilamentScript();
         const F = window.Filament;
         if (!F) throw new Error("Filament 运行时不可用");
@@ -217,8 +253,6 @@ export function FilamentViewer() {
         );
 
         if (disposed) return;
-
-        // Filament.init replaces the global module object once the exports are ready.
         const readyF = window.Filament;
         if (!readyF) throw new Error("Filament 模块未挂载");
         const readyDeadline = performance.now() + 8000;
@@ -242,23 +276,9 @@ export function FilamentViewer() {
 
         const canvas = canvasRef.current;
         if (!canvas) return;
-        cleanup = buildScene(
-          readyF,
-          canvas,
-          meshUrl,
-          iblUrl,
-          setStatus,
-          setErrorMessage,
-          controlsRef,
-        );
-      } catch (error) {
+        cleanup = buildScene(readyF, canvas, meshUrl, iblUrl, light, setStatus, controlsRef);
+      } catch {
         if (disposed) return;
-        console.error("Filament boot failed", error);
-        setErrorMessage(
-          error instanceof Error && error.message.includes("WebGL 2")
-            ? "当前浏览器没有提供 WebGL 2，实时画面无法启动。"
-            : "运行时没有在当前网络完成加载。可以重新加载页面，或查看官方 Web 示例。",
-        );
         setStatus("error");
       }
     };
@@ -268,197 +288,302 @@ export function FilamentViewer() {
     return () => {
       disposed = true;
       cleanup?.();
+      startedRef.current = false;
     };
   }, [active]);
 
   useEffect(() => {
+    controlsRef.current?.apply(light);
+  }, [light, status]);
+
+  useEffect(() => {
     controlsRef.current?.setAutoRotate(autoRotate);
-  }, [autoRotate]);
+  }, [autoRotate, status]);
 
-  useEffect(() => {
-    controlsRef.current?.applyPreset(preset);
-  }, [preset]);
+  const isLive = active && status === "ready";
+  const presetInfo = LIGHT_PRESETS[light.preset];
+  const luxNow = Math.round(presetInfo.lux * light.key);
+  const thermal = kelvinHex(light.kelvin);
+  const kelvinPct = ((light.kelvin - 2000) / 8000) * 100;
 
-  useEffect(() => {
-    if (status === "ready") controlsRef.current?.setMix(mix);
-  }, [mix, status]);
+  // Dynamic optical relighting for poster preview when WASM/WebGL is not active
+  const evExposure = Math.pow(2, light.ev) * (0.78 + light.key * 0.24);
+  const keyOpacity = clamp(light.key * 0.34 * (1 - light.ibl * 0.14), 0.05, 0.62);
 
-  const updateMix = (patch: Partial<LightMix>) => {
-    setMix((current) => ({ ...current, ...patch }));
-  };
-
-  const resetLight = () => {
-    setPreset("daylight");
-    setMix(DEFAULT_MIX);
-    controlsRef.current?.reset();
-  };
+  const sliderProps = (val: number, min: number, max: number) => ({
+    style: { "--p": `${((val - min) / (max - min)) * 100}%` } as CSSProperties,
+  });
 
   return (
-    <figure className={`viewer viewer--${status}`}>
-      <div className="viewer__frame">
+    <figure className={`bench ${isLive ? "is-live" : "is-poster"}`}>
+      <div className="bench__viewport">
         <img
-          className="viewer__poster"
+          className="bench__poster"
           src={asset("images/helmet-render.webp")}
-          alt="Filament 实时渲染的 FlightHelmet 飞行头盔，皮革、护目镜与木质底座"
+          alt="Filament 官方运行时渲染的 FlightHelmet 飞行头盔：皮革缝线、护目镜与金属呼吸阀"
           width="1400"
           height="1000"
-          loading="eager"
           decoding="async"
+          style={{
+            filter: `brightness(${clamp(evExposure, 0.45, 1.95).toFixed(2)}) contrast(1.05)`,
+          }}
         />
-        <div className="viewer__vignette" aria-hidden="true" />
+        <div
+          className="bench__lightwash bench__lightwash--key"
+          aria-hidden="true"
+          style={
+            {
+              background: `radial-gradient(62% 58% at ${36 - (light.azimuth / 180) * 22}% 32%, ${thermal}, transparent 72%)`,
+              opacity: keyOpacity,
+            } as CSSProperties
+          }
+        />
+        <div
+          className="bench__lightwash bench__lightwash--rim"
+          aria-hidden="true"
+          style={{
+            opacity: clamp(light.ibl * 0.22 + Math.max(0, light.kelvin - 5500) / 9000, 0.04, 0.45),
+          }}
+        />
+
         <canvas
           ref={canvasRef}
-          className={`viewer__canvas${status === "ready" ? " is-ready" : ""}`}
+          className={`bench__canvas${isLive ? " is-ready" : ""}`}
           tabIndex={0}
           role="img"
-          aria-label="可交互的 Filament 实时渲染画面。拖动旋转，滚轮缩放，方向键微调。"
+          aria-label="Filament 实时三维渲染：拖动旋转，滚轮缩放，方向键微调"
         />
 
-        <div className="viewer__hint viewer__hint--overlay">
-          <span>DRAG TO ROTATE</span>
-          <span>SCROLL TO ZOOM</span>
+        <div className="bench__hud" aria-hidden="true">
+          <span className="bench__corner bench__corner--tl" />
+          <span className="bench__corner bench__corner--tr" />
+          <span className="bench__corner bench__corner--bl" />
+          <span className="bench__corner bench__corner--br" />
+          <div className="bench__hud-top">
+            <span className="bench__mode-tag">
+              <i aria-hidden="true" />
+              {isLive
+                ? "LIVE · FILAMENT WASM"
+                : status === "loading"
+                  ? "LOADING WASM"
+                  : "PHYSICAL FRAME"}
+            </span>
+            <span className="bench__hud-tm">{light.toneMapping.replace("_", " ")}</span>
+          </div>
+          <div className="bench__hud-bottom">
+            <span>{Math.round(light.kelvin)} K</span>
+            <span>{(luxNow / 1000).toFixed(1)}k lx</span>
+            <span>
+              EV {light.ev >= 0 ? "+" : ""}
+              {light.ev.toFixed(1)}
+            </span>
+            <span>94.7k tris</span>
+          </div>
         </div>
 
-        {!active && (
-          <button className="viewer__start" type="button" onClick={() => setActive(true)}>
-            <span className="viewer__start-mark" aria-hidden="true">
-              <span />
-            </span>
-            <span className="viewer__start-label">启动实时渲染</span>
-            <span className="viewer__start-meta">FILAMENT 1.82.0 / WASM</span>
-          </button>
-        )}
-
-        {active && status === "loading" && (
-          <div className="viewer__loading" role="status" aria-live="polite">
-            <span className="viewer__spinner" aria-hidden="true" />
-            <span>正在装载运行时</span>
-            <small>首次加载约 5 MB，之后会使用浏览器缓存</small>
+        {!isLive && status !== "loading" && (
+          <div className="bench__launch">
+            <button
+              type="button"
+              className="bench__launch-btn"
+              onClick={() => {
+                setNoticeDismissed(false);
+                setActive(true);
+              }}
+            >
+              <span className="bench__launch-icon" aria-hidden="true" />
+              <span>启动实时 3D</span>
+              <small>WASM / {canWebGL2 ? "本地渲染" : "需 WebGL 2"}</small>
+            </button>
           </div>
         )}
 
-        {status === "error" && (
-          <div className="viewer__error" role="status">
-            <span className="mono-label">RENDER FALLBACK</span>
-            <strong>实时预览未就绪</strong>
-            <p>{errorMessage || "当前环境无法启动实时画面。"}</p>
-            <div className="viewer__error-actions">
-              <button type="button" onClick={() => window.location.reload()}>
-                重新加载
-              </button>
-              <a href="https://google.github.io/filament/web/" target="_blank" rel="noreferrer">
-                官方 Web 示例
-              </a>
-            </div>
+        {status === "loading" && (
+          <div className="bench__loading" role="status" aria-live="polite">
+            <span className="bench__spinner" aria-hidden="true" />
+            <span>正在初始化官方渲染管线…</span>
+            <small>首次加载约 5 MB · 模型与 IBL 同源加载</small>
+          </div>
+        )}
+
+        {status === "error" && !noticeDismissed && (
+          <div className="bench__toast" role="status">
+            <span>当前浏览器未开启 WebGL 2，已切换为官方渲染帧光照预览。</span>
+            <button type="button" onClick={() => setNoticeDismissed(true)} aria-label="关闭提示">
+              知道了
+            </button>
           </div>
         )}
       </div>
 
-      <div className="viewer__console">
-        <div className="viewer__console-head">
-          <span className="mono-label">LIGHT BENCH / CONTROL</span>
-          <span className="mono-label">{status === "ready" ? "LIVE / 60 FPS" : "STANDBY"}</span>
+      <div className="bench__controls">
+        <div className="bench__presets" role="group" aria-label="光源预设">
+          {(Object.keys(LIGHT_PRESETS) as PresetId[]).map((key) => {
+            const item = LIGHT_PRESETS[key];
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={light.preset === key}
+                className={`bench-preset${light.preset === key ? " is-active" : ""}`}
+                onClick={() => onPreset(key)}
+              >
+                <i aria-hidden="true" style={{ background: kelvinHex(item.kelvin) }} />
+                <span>{item.label}</span>
+                <small>{item.kelvin}K</small>
+              </button>
+            );
+          })}
         </div>
 
-        <div className="viewer__console-grid">
-          <div className="viewer__source">
-            <span className="control-label">LIGHT SOURCE</span>
-            <div className="segmented segmented--light" role="group" aria-label="切换光照">
-              {(Object.keys(presets) as PresetId[]).map((key) => (
+        <div className="bench__sliders">
+          <label className="bench-slider bench-slider--kelvin">
+            <span className="bench-slider__top">
+              <span>
+                色温 <small>KELVIN</small>
+              </span>
+              <output>{Math.round(light.kelvin)} K</output>
+            </span>
+            <input
+              type="range"
+              min="2000"
+              max="10000"
+              step="50"
+              value={light.kelvin}
+              aria-label="色温（开尔文）"
+              onChange={(e) => onChange({ kelvin: Number(e.target.value) })}
+            />
+            <span className="bench-slider__scale" aria-hidden="true">
+              <span>2,000K 钨丝</span>
+              <span>{kelvinPct.toFixed(0)}%</span>
+              <span>10,000K 天光</span>
+            </span>
+          </label>
+
+          <label className="bench-slider">
+            <span className="bench-slider__top">
+              <span>
+                主光强度 <small>KEY</small>
+              </span>
+              <output>{luxNow.toLocaleString("en-US")} lx</output>
+            </span>
+            <input
+              type="range"
+              min="0.2"
+              max="2.2"
+              step="0.02"
+              value={light.key}
+              {...sliderProps(light.key, 0.2, 2.2)}
+              onChange={(e) => onChange({ key: Number(e.target.value) })}
+            />
+          </label>
+
+          <label className="bench-slider">
+            <span className="bench-slider__top">
+              <span>
+                环境光 <small>IBL</small>
+              </span>
+              <output>{Math.round(light.ibl * 100)}%</output>
+            </span>
+            <input
+              type="range"
+              min="0"
+              max="2"
+              step="0.02"
+              value={light.ibl}
+              {...sliderProps(light.ibl, 0, 2)}
+              onChange={(e) => onChange({ ibl: Number(e.target.value) })}
+            />
+          </label>
+
+          <label className="bench-slider">
+            <span className="bench-slider__top">
+              <span>
+                曝光补偿 <small>EXPOSURE</small>
+              </span>
+              <output>
+                {light.ev >= 0 ? "+" : ""}
+                {light.ev.toFixed(1)} EV
+              </output>
+            </span>
+            <input
+              type="range"
+              min="-2"
+              max="2"
+              step="0.1"
+              value={light.ev}
+              {...sliderProps(light.ev, -2, 2)}
+              onChange={(e) => onChange({ ev: Number(e.target.value) })}
+            />
+          </label>
+
+          <label className="bench-slider">
+            <span className="bench-slider__top">
+              <span>
+                主光方位 <small>AZIMUTH</small>
+              </span>
+              <output>
+                {light.azimuth > 0 ? "+" : ""}
+                {light.azimuth}°
+              </output>
+            </span>
+            <input
+              type="range"
+              min="-180"
+              max="180"
+              step="5"
+              value={light.azimuth}
+              {...sliderProps(light.azimuth, -180, 180)}
+              onChange={(e) => onChange({ azimuth: Number(e.target.value) })}
+            />
+          </label>
+
+          <div className="bench-tm">
+            <span className="bench-tm__label">色调映射 TONE MAP</span>
+            <div className="bench-tm__pills" role="group" aria-label="色调映射算子">
+              {TONE_OPTIONS.map((opt) => (
                 <button
-                  key={key}
+                  key={opt.id}
                   type="button"
-                  className={preset === key ? "is-active" : ""}
-                  aria-pressed={preset === key}
-                  onClick={() => {
-                    setPreset(key);
-                    setMix((value) => ({ ...value, kelvin: (presets[key].kelvin - 2700) / 3800 }));
-                  }}
-                  disabled={status !== "ready"}
+                  aria-pressed={light.toneMapping === opt.id}
+                  className={light.toneMapping === opt.id ? "is-active" : ""}
+                  onClick={() => onChange({ toneMapping: opt.id })}
                 >
-                  {presets[key].label}
+                  {opt.label}
                 </button>
               ))}
             </div>
           </div>
+        </div>
 
-          <div className="viewer__sliders">
-            <label className="light-slider">
-              <span>
-                <span>KEY / 主光</span>
-                <output>{Math.round(mix.key * 100)}%</output>
-              </span>
-              <input
-                type="range"
-                min="0.2"
-                max="2"
-                step="0.01"
-                value={mix.key}
-                onChange={(event) => updateMix({ key: Number(event.target.value) })}
-                disabled={status !== "ready"}
-              />
-            </label>
-            <label className="light-slider">
-              <span>
-                <span>IBL / 环境</span>
-                <output>{Math.round(mix.ibl * 100)}%</output>
-              </span>
-              <input
-                type="range"
-                min="0"
-                max="2"
-                step="0.01"
-                value={mix.ibl}
-                onChange={(event) => updateMix({ ibl: Number(event.target.value) })}
-                disabled={status !== "ready"}
-              />
-            </label>
-            <label className="light-slider">
-              <span>
-                <span>KELVIN / 色温</span>
-                <output>{Math.round(2700 + mix.kelvin * 3800)}K</output>
-              </span>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.01"
-                aria-label="灯光色温"
-                value={mix.kelvin}
-                onChange={(event) => updateMix({ kelvin: Number(event.target.value) })}
-                disabled={status !== "ready"}
-              />
-            </label>
-          </div>
-
-          <div className="viewer__console-actions">
+        <div className="bench__footbar">
+          <span className="bench__footbar-note">
+            {isLive
+              ? "实时拖拽旋转模型 · 滚轮或双指缩放 · 参数由 Filament 实机求解"
+              : "拖动滑块预览色温与曝光联动 · 启用 WebGL 2 开启实时三维与着色器色调映射"}
+          </span>
+          <div className="bench__footbar-actions">
+            {isLive && (
+              <button
+                type="button"
+                aria-pressed={autoRotate}
+                onClick={() => setAutoRotate((v) => !v)}
+              >
+                {autoRotate ? "自动旋转：开" : "自动旋转：关"}
+              </button>
+            )}
             <button
-              className="icon-button"
               type="button"
-              onClick={() => setAutoRotate((value) => !value)}
-              aria-pressed={autoRotate}
-              aria-label={autoRotate ? "暂停自动旋转" : "开始自动旋转"}
-              disabled={status !== "ready"}
+              onClick={() => {
+                onChange({ ...DEFAULT_LIGHT });
+                controlsRef.current?.resetView();
+              }}
             >
-              <span className={`icon-pause${autoRotate ? " is-on" : ""}`} aria-hidden="true" />
-            </button>
-            <button
-              className="icon-button"
-              type="button"
-              onClick={resetLight}
-              aria-label="复位灯光与视角"
-              disabled={status !== "ready"}
-            >
-              <span className="icon-reset" aria-hidden="true" />
+              复位参数
             </button>
           </div>
         </div>
       </div>
-
-      <figcaption className="viewer__caption">
-        <span>FLIGHT HELMET / 94,722 TRIANGLES</span>
-        <span>浏览器本地渲染 · 无视频 · 无预录</span>
-      </figcaption>
     </figure>
   );
 }
@@ -468,8 +593,8 @@ function buildScene(
   canvas: HTMLCanvasElement,
   meshUrl: string,
   iblUrl: string,
+  initialLight: BenchLight,
   setStatus: (status: Status) => void,
-  setErrorMessage: (message: string) => void,
   controlsRef: MutableRefObject<ViewerControls | null>,
 ): () => void {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -488,23 +613,25 @@ function buildScene(
   const ibl = engine.createIblFromKtx1(iblUrl);
   scene.setIndirectLight(ibl);
   scene.setSkybox(null);
-  ibl.setIntensity(presets.daylight.ibl);
+  ibl.setIntensity(LIGHT_PRESETS[initialLight.preset].ibl);
 
   const sunEntity = F.EntityManager.get().create();
   new F.LightManager.Builder(F.LightManager$Type.SUN)
-    .color(presets.daylight.color)
-    .intensity(presets.daylight.intensity)
-    .direction(presets.daylight.direction)
+    .color(LIGHT_PRESETS[initialLight.preset].color)
+    .intensity(LIGHT_PRESETS[initialLight.preset].intensity)
+    .direction(LIGHT_PRESETS[initialLight.preset].direction)
     .castShadows(true)
     .build(engine, sunEntity);
   scene.addEntity(sunEntity);
   const lightManager = engine.getLightManager();
   const sunInstance = lightManager.getInstance(sunEntity);
 
-  const colorGrading = new F.ColorGrading.Builder()
-    .toneMapping(F.ColorGrading$ToneMapping.ACES_LEGACY)
-    .exposure(1.0)
-    .contrast(1.02)
+  let currentTone: ToneMappingId = initialLight.toneMapping;
+  let currentEv = initialLight.ev;
+  let colorGrading = new F.ColorGrading.Builder()
+    .toneMapping(F.ColorGrading$ToneMapping[currentTone] ?? F.ColorGrading$ToneMapping.ACES_LEGACY)
+    .exposure(Math.pow(2, currentEv))
+    .contrast(1.03)
     .build(engine);
 
   view.setCamera(camera);
@@ -512,8 +639,8 @@ function buildScene(
   view.setColorGrading(colorGrading);
   view.setPostProcessingEnabled(true);
   view.setAntiAliasing(F.View$AntiAliasing.FXAA);
-  view.setBloomOptions({ strength: 0.22, enabled: true });
-  renderer.setClearOptions({ clearColor: presets.daylight.clear, clear: true });
+  view.setBloomOptions({ strength: 0.2, enabled: true });
+  renderer.setClearOptions({ clearColor: LIGHT_PRESETS[initialLight.preset].clear, clear: true });
 
   const loader = engine.createAssetLoader();
   const assetInstance = loader.createAsset(meshUrl);
@@ -548,18 +675,48 @@ function buildScene(
   let resumeAt = 0;
   let frame = 0;
   let visible = true;
-  let currentPreset = presets.daylight;
-  let currentMix: LightMix = { ...DEFAULT_MIX };
+  let current: BenchLight = { ...initialLight };
 
-  const applyLighting = () => {
-    lightManager.setColor(sunInstance, kelvinToLinear(2700 + currentMix.kelvin * 3800));
-    lightManager.setIntensity(sunInstance, currentPreset.intensity * currentMix.key);
-    lightManager.setDirection(sunInstance, currentPreset.direction);
-    ibl.setIntensity(currentPreset.ibl * currentMix.ibl);
-    renderer.setClearOptions({ clearColor: currentPreset.clear, clear: true });
+  const applyAll = (next: BenchLight) => {
+    current = { ...next };
+    const preset = LIGHT_PRESETS[current.preset];
+    const az = (current.azimuth * Math.PI) / 180;
+    const [dx, dy, dz] = preset.direction;
+    const rx = dx * Math.cos(az) + dz * Math.sin(az);
+    const rz = -dx * Math.sin(az) + dz * Math.cos(az);
+
+    lightManager.setColor(sunInstance, kelvinToLinear(current.kelvin));
+    lightManager.setIntensity(sunInstance, preset.intensity * current.key);
+    lightManager.setDirection(sunInstance, [rx, dy, rz]);
+    ibl.setIntensity(preset.ibl * current.ibl);
+    renderer.setClearOptions({ clearColor: preset.clear, clear: true });
+
+    if (current.toneMapping !== currentTone || Math.abs(current.ev - currentEv) > 0.001) {
+      currentTone = current.toneMapping;
+      currentEv = current.ev;
+      try {
+        const nextCg = new F.ColorGrading.Builder()
+          .toneMapping(
+            F.ColorGrading$ToneMapping[currentTone] ?? F.ColorGrading$ToneMapping.ACES_LEGACY,
+          )
+          .exposure(Math.pow(2, currentEv))
+          .contrast(1.03)
+          .build(engine);
+        view.setColorGrading(nextCg);
+        const oldCg = colorGrading;
+        colorGrading = nextCg;
+        try {
+          oldCg.delete?.();
+        } catch {
+          // Wrapper already released by engine.
+        }
+      } catch {
+        // Keep previous color grading if operator unavailable in build.
+      }
+    }
   };
 
-  applyLighting();
+  applyAll(initialLight);
 
   const updateCamera = () => {
     const horizontal = Math.sin(targetYaw) * zoom * Math.cos(targetPitch);
@@ -568,7 +725,7 @@ function buildScene(
     camera.lookAt([horizontal, vertical, depth], [0, -0.06, 0], [0, 1, 0]);
   };
 
-  const reset = () => {
+  const resetView = () => {
     targetYaw = 0.4;
     targetPitch = 0.02;
     targetZoom = 1.72;
@@ -576,19 +733,12 @@ function buildScene(
   };
 
   controlsRef.current = {
-    applyPreset: (id: PresetId) => {
-      currentPreset = presets[id];
-      applyLighting();
-    },
-    setMix: (next: LightMix) => {
-      currentMix = { ...next };
-      applyLighting();
-    },
+    apply: applyAll,
     setAutoRotate: (value: boolean) => {
       autoRotate = value;
       if (value) resumeAt = performance.now() + 1200;
     },
-    reset,
+    resetView,
   };
 
   const onPointerDown = (event: PointerEvent) => {
@@ -614,9 +764,7 @@ function buildScene(
   const endDrag = (event: PointerEvent) => {
     dragging = false;
     canvas.classList.remove("is-dragging");
-    if (canvas.hasPointerCapture(event.pointerId)) {
-      canvas.releasePointerCapture(event.pointerId);
-    }
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     resumeAt = performance.now() + 2600;
   };
 
@@ -637,7 +785,7 @@ function buildScene(
     if (key === "ArrowDown") targetPitch = clamp(targetPitch - 0.08, -0.2, 0.38);
     if (key === "+" || key === "=") targetZoom = clamp(targetZoom - 0.12, 1.38, 3.35);
     if (key === "-") targetZoom = clamp(targetZoom + 0.12, 1.38, 3.35);
-    if (key === "Home") reset();
+    if (key === "Home") resetView();
     resumeAt = performance.now() + 2600;
   };
 
@@ -649,10 +797,7 @@ function buildScene(
   canvas.addEventListener("keydown", onKeyDown);
 
   const resourceTimeout = window.setTimeout(() => {
-    if (!disposed && !resourceReady) {
-      setErrorMessage("模型资源加载超时，请刷新页面重试。");
-      setStatus("error");
-    }
+    if (!disposed && !resourceReady) setStatus("error");
   }, 25000);
 
   assetInstance.loadResources(
@@ -662,7 +807,9 @@ function buildScene(
       resourceReady = true;
       setStatus("ready");
     },
-    () => undefined,
+    () => {
+      if (!disposed) setStatus("error");
+    },
   );
 
   const render = () => {
@@ -678,10 +825,7 @@ function buildScene(
       rootEntity = assetInstance.getRoot();
     }
 
-    if (autoRotate && !dragging && performance.now() > resumeAt) {
-      targetYaw += 0.0018;
-    }
-
+    if (autoRotate && !dragging && performance.now() > resumeAt) targetYaw += 0.0018;
     yaw += (targetYaw - yaw) * 0.1;
     pitch += (targetPitch - pitch) * 0.1;
     zoom += (targetZoom - zoom) * 0.1;
@@ -733,8 +877,8 @@ function buildScene(
     controlsRef.current = null;
     try {
       F.Engine.destroy(engine);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "渲染资源释放失败");
+    } catch {
+      // Engine already torn down.
     }
   };
 }

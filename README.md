@@ -1,6 +1,6 @@
 # Filament
 
-Filament 是 Google 开源的实时 PBR 渲染引擎。这个项目以「LIGHT BENCH / 光学校准台」为视觉概念：首屏用官方 Filament WebAssembly 运行时实时渲染 FlightHelmet，右侧灯控台可调主光、环境与色温；正文把光照、材质、平台与版本信息组织成一套可浏览的物理叙事。
+Filament 是 Google 开源的实时 PBR 渲染引擎。这个项目以「SPECTRAL OPTICS / 光谱暗房」为视觉概念：深黑光学暗室中以物理色温（2000K–10000K）与环境光、曝光、色调映射为线索，把光与材质做成可直接实验的交互台。首屏用官方 Filament WebAssembly 实时渲染 FlightHelmet，并配有 GGX 微表面方程实时光线追踪材质球。
 
 ## 技术栈
 
@@ -26,11 +26,10 @@ pnpm preview
 
 ## 页面结构
 
-- 首屏：LIGHT BENCH 光室，Filament 实时渲染的 FlightHelmet，可拖动旋转、滚轮缩放、切换三种光照，并实时调整主光、环境光与色温
-- 引擎：小运行时、物理正确、跨平台三条设计约束，配有 BRDF 光路图
-- 渲染：Bistro 官方示例、Clustered Forward、PBR、阴影与 HDR 后处理
-- 材质：金属、清漆、布料、次表面四种材质模型、CSS 材质球与 `.mat` 代码
-- 平台：Android、iOS、Linux、macOS、Windows、Web 与后端矩阵，配有平台线稿标识
+- 首屏：SPECTRAL OPTICS 光学暗室，Filament 实时渲染 FlightHelmet，支持 4 组光源预设、色温、主光/环境光、方位角、EV 曝光与 ACES / AgX / PBR Neutral / Filmic 色调映射调节；未开启 WebGL 2 时展示官方渲染帧的光照模拟
+- 成像管线：Bistro 官方场景交互式四阶段拆解（材质、聚类光照、阴影与 IBL、HDR 色调映射）
+- 材质光学：由 Cook-Torrance GGX 微表面方程在 CPU 上逐像素求解的光线追踪材质球，支持金属度、粗糙度、清漆、绒光、次表面、虹彩与各向异性实时调节，并同步生成 `.mat` 代码
+- 跨端后端：Android、iOS、macOS、Linux、Windows、Web 到 Vulkan / Metal / OpenGL / WebGL 的交互式路由拓扑图与安装坐标
 - 版本：v1.82.0 的 SRE 常量、VSM 变体过滤、SkipFrameHint 与 SPIR-V 体积优化
 - 入门：Android、iOS、C++、Web 的依赖与生命周期代码
 

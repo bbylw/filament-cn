@@ -1,511 +1,370 @@
-import { useEffect, useRef } from "react";
-import { FilamentBulb } from "./components/FilamentBulb";
-import { BrdfDiagram } from "./components/BrdfDiagram";
-import { FilamentViewer } from "./components/FilamentViewer";
-import { PlatformGlyph } from "./components/PlatformGlyph";
-import { Footer } from "./components/Footer";
+import { useState, type CSSProperties } from "react";
+import {
+  FilamentViewer,
+  DEFAULT_LIGHT,
+  LIGHT_PRESETS,
+  type BenchLight,
+  type PresetId,
+} from "./components/FilamentViewer";
 import { Header } from "./components/Header";
-import { MaterialLab } from "./components/MaterialLab";
+import { Footer } from "./components/Footer";
+import { MaterialOpticsLab } from "./components/MaterialOpticsLab";
+import { PipelineShowcase } from "./components/PipelineShowcase";
+import { PlatformMatrix } from "./components/PlatformMatrix";
 import { QuickStart } from "./components/QuickStart";
-import { SectionRail } from "./components/SectionRail";
+import { kelvinHex } from "./lib/ggxSphere";
 import { links } from "./lib/site";
 import { useReveal } from "./lib/useReveal";
 import { useScrollSpy } from "./lib/useScrollSpy";
 
-function ScrollProgress() {
-  const barRef = useRef<HTMLSpanElement>(null);
-
-  useEffect(() => {
-    const update = () => {
-      const root = document.documentElement;
-      const max = root.scrollHeight - root.clientHeight;
-      const progress = max > 0 ? root.scrollTop / max : 0;
-      if (barRef.current) {
-        barRef.current.style.transform = `scaleX(${progress})`;
-      }
-    };
-    update();
-    window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
-    return () => {
-      window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
-    };
-  }, []);
-
-  return (
-    <div className="scroll-progress" aria-hidden="true">
-      <span ref={barRef} />
-    </div>
-  );
-}
-
-function SectionHead({
+function ChapterHead({
   index,
-  label,
-  light = false,
+  en,
+  title,
+  lead,
 }: {
   index: string;
-  label: string;
-  light?: boolean;
+  en: string;
+  title: string;
+  lead: string;
 }) {
   return (
-    <div className={`section-head${light ? " is-light" : ""}`} data-reveal>
-      <span className="section-head__index">{index}</span>
-      <span className="section-head__label">{label}</span>
-      <span className="section-head__line" />
-      <span className="section-head__meta">FILAMENT / 1.82.0</span>
-    </div>
+    <header className="chapter-head" data-reveal>
+      <div className="chapter-head__meta">
+        <span className="chapter-head__index">{index}</span>
+        <span className="chapter-head__rule" aria-hidden="true" />
+        <span className="chapter-head__en">{en}</span>
+      </div>
+      <div className="chapter-head__body">
+        <h2>{title}</h2>
+        <p>{lead}</p>
+      </div>
+    </header>
   );
 }
 
-const capabilities = [
+const releaseItems = [
   {
-    index: "01",
-    key: "LIGHT",
-    title: "Clustered Forward",
-    text: "聚类前向渲染把大量动态光源压进同一帧。移动端的预算，桌面端的密度。",
-  },
-  {
-    index: "02",
-    key: "MATERIAL",
-    title: "Physical BRDF",
-    text: "金属、电介质、清漆、布料与次表面。参数与真实世界同构，而不是靠感觉调出来。",
-  },
-  {
-    index: "03",
-    key: "SHADOW",
-    title: "Cascaded & Contact",
-    text: "级联阴影、接触阴影、SSAO 与 VSM 变体过滤，让阴影有层次，也有边界。",
-  },
-  {
-    index: "04",
-    key: "IMAGE",
-    title: "HDR & Post",
-    text: "ACES 色调映射、Bloom、SSR 与 TAA/FXAA。一条可校准、可回退的图像管线。",
-  },
-];
-
-const platforms = [
-  { index: "01", name: "Android", backend: "VULKAN / GLES 3.0+", api: "JAVA · JNI" },
-  { index: "02", name: "iOS", backend: "METAL", api: "SWIFT · C++" },
-  { index: "03", name: "Linux", backend: "VULKAN / GL 4.1+", api: "C++" },
-  { index: "04", name: "macOS", backend: "METAL", api: "C++" },
-  { index: "05", name: "Windows", backend: "VULKAN / GL", api: "C++" },
-  { index: "06", name: "Web", backend: "WEBGL 2 / WEBGPU", api: "JAVASCRIPT" },
-];
-
-const releaseNotes = [
-  {
-    index: "01",
+    tag: "SHADER",
     title: "SRE 特化常量",
-    text: "为特定设备与场景裁剪着色器常量，把通用路径收敛成更适合当前 GPU 的那一条。",
+    body: "针对特定设备裁剪着色器特化常量，减少通用分支在 GPU 上的执行与寄存器压力，让材质变体更贴近目标硬件。",
   },
   {
-    index: "02",
+    tag: "SHADOW",
     title: "VSM 变体过滤",
-    text: "variantFilter: [vsm] 保留色彩通道着色器；在 VSM、DPCF、PCSS 视图下不再因缺少变体而中断。",
+    body: "通过 variantFilter: [vsm] 保留色彩通道着色器变体；切换 VSM、DPCF、PCSS 阴影视图时不再因缺少变体而中断渲染。",
   },
   {
-    index: "03",
+    tag: "RUNTIME",
     title: "SkipFrameHint",
-    text: "Renderer::skipFrame() 接受跳过提示。没有内容变化的帧，不必被完整地画出来。",
+    body: "Renderer::skipFrame() 支持传入跳过提示。场景没有变化的帧可以直接省掉完整绘制开销，把电量还给移动设备。",
   },
   {
-    index: "04",
-    title: "更小的材质",
-    text: "Vulkan SPIR-V 的 ID 重排让材质体积约缩小 15%，把编译与内存的压力一起降下来。",
+    tag: "SIZE",
+    title: "SPIR-V 体积缩减约 15%",
+    body: "重新排列 Vulkan SPIR-V 指令 ID，压缩生成的着色器字节流，同时降低编译耗时与显存驻留压力。",
   },
+];
+
+const coreObjects = [
+  { name: "Engine", desc: "创建渲染后端上下文，管理驱动与内存资源" },
+  { name: "Renderer", desc: "调度帧提交、Clear 与后处理执行时机" },
+  { name: "View", desc: "绑定相机、场景与色调映射 / Bloom 选项" },
+  { name: "Scene", desc: "承载可绘制实体、光源与环境光 IBL" },
 ];
 
 export default function App() {
-  useReveal();
   const active = useScrollSpy();
+  useReveal();
+  const [light, setLight] = useState<BenchLight>(DEFAULT_LIGHT);
+
+  const updateLight = (patch: Partial<BenchLight>) => setLight((cur) => ({ ...cur, ...patch }));
+
+  const applyPreset = (preset: PresetId) => {
+    const info = LIGHT_PRESETS[preset];
+    setLight((cur) => ({
+      ...cur,
+      preset,
+      kelvin: info.kelvin,
+      key: 1,
+      ibl: 1,
+      azimuth: 0,
+    }));
+  };
+
+  const thermal = kelvinHex(light.kelvin);
+  const kelvinPct = ((light.kelvin - 2000) / 8000) * 100;
 
   return (
-    <>
-      <ScrollProgress />
-      <Header active={active} />
-      <SectionRail active={active} />
+    <div
+      className="spectral-app"
+      style={
+        {
+          "--thermal": thermal,
+        } as CSSProperties
+      }
+    >
+      <Header active={active} kelvin={light.kelvin} />
 
       <main id="main">
+        {/* ============ HERO: SPECTRAL BENCH ============ */}
         <section className="hero" id="top">
-          <div className="hero__bulb-wrap" aria-hidden="true">
-            <FilamentBulb className="hero__bulb" />
+          <div className="hero__bg" aria-hidden="true">
+            <div className="hero__aurora" />
+            <div className="hero__grid" />
           </div>
-          <div className="hero__beam" aria-hidden="true" />
 
-          <div className="shell hero__grid">
+          <div className="shell hero__grid-inner">
             <div className="hero__copy">
               <div className="hero__eyebrow" data-reveal>
-                <span className="eyebrow">GOOGLE / OPEN SOURCE</span>
-                <span className="hero__eyebrow-rule" />
-                <span className="mono-label">LIGHT BENCH / 001</span>
+                <span className="hero__pulse" aria-hidden="true" />
+                <span>GOOGLE / REAL-TIME PBR ENGINE</span>
               </div>
 
-              <h1 className="hero__title" data-reveal>
-                <span className="hero__line">光，</span>
-                <span className="hero__line hero__line--offset">可以被</span>
-                <span className="hero__line hero__line--far">
-                  <em>测量</em>。
-                </span>
-              </h1>
-
               <p className="hero__latin" data-reveal>
-                LIGHT, MEASURED.
+                Lumen, materia, <em>veritas.</em>
               </p>
 
+              <h1 className="hero__title" data-reveal>
+                让光，
+                <br />
+                <span className="hero__title-grad">服从物理</span>。
+              </h1>
+
               <p className="hero__lede" data-reveal>
-                Filament 把光照、材质与像素，变成一条可验证的物理管线。Google 开源的实时 PBR
-                引擎，让同一束光落在手机、桌面与 Web 上。
+                Filament 是 Google 开源的实时物理渲染引擎。从 lux 照度、黑体色温到 GGX
+                微表面反射与电影级色调映射——每一束光都有可推导的去向，在手机、桌面与浏览器里同样成立。
               </p>
 
               <div className="hero__actions" data-reveal>
-                <a className="button button--solid" href="#rendering">
-                  进入光室
+                <a className="btn btn--thermal" href="#materials">
+                  探索材质光学
                 </a>
-                <a className="button button--ghost" href="#start">
-                  开始集成
+                <a className="btn btn--ghost" href="#start">
+                  快速开始
                 </a>
               </div>
 
-              <dl className="hero__meta">
+              <dl className="hero__stats" data-reveal>
                 <div>
-                  <dt>VERSION</dt>
+                  <dt>LATEST</dt>
                   <dd>1.82.0</dd>
                 </div>
                 <div>
                   <dt>LICENSE</dt>
-                  <dd>APACHE-2.0</dd>
+                  <dd>Apache-2.0</dd>
                 </div>
                 <div>
-                  <dt>CORE</dt>
-                  <dd>C++17</dd>
+                  <dt>PLATFORMS</dt>
+                  <dd>6 端原生</dd>
                 </div>
               </dl>
             </div>
 
-            <div className="hero__stage" data-reveal>
-              <div className="hero__stage-head">
-                <span className="mono-label">SPECIMEN / 01</span>
-                <span className="hero__stage-status">
-                  <span className="live-tag__dot" aria-hidden="true" />
-                  FLIGHT HELMET / LIVE
-                </span>
-              </div>
-              <FilamentViewer />
+            <div className="hero__bench" data-reveal>
+              <FilamentViewer light={light} onChange={updateLight} onPreset={applyPreset} />
             </div>
           </div>
 
-          <div className="shell hero__foot">
-            <span className="mono-label">LIGHT / MATERIAL / PIXEL</span>
-            <div className="hero__spectrum" aria-hidden="true">
-              <span className="hero__spectrum-bar" />
-              <span className="hero__spectrum-labels">
-                <span>2000K</span>
-                <i />
-                <span>3200K</span>
-                <i />
-                <span>5600K</span>
-                <i />
-                <span>6500K</span>
-              </span>
+          <div className="shell hero__kelvinbar" aria-label={`当前主光色温 ${light.kelvin} 开尔文`}>
+            <span className="hero__kelvinbar-tag">BLACKBODY SPECTRUM</span>
+            <div className="kelvin-track" aria-hidden="true">
+              <span className="kelvin-track__marker" style={{ left: `${kelvinPct}%` }} />
             </div>
-            <span className="mono-label">SCROLL / 02</span>
+            <div className="kelvin-labels" aria-hidden="true">
+              <span>2000K</span>
+              <span>3200K 钨丝</span>
+              <span>4300K</span>
+              <span>6500K D65</span>
+              <span>10000K 天光</span>
+            </div>
           </div>
         </section>
 
-        <section className="section engine" id="engine">
+        {/* ============ 01 IMAGE PIPELINE ============ */}
+        <section className="chapter chapter--pipeline" id="pipeline">
           <div className="shell">
-            <SectionHead index="01" label="WHY FILAMENT" />
+            <ChapterHead
+              index="01"
+              en="IMAGE PIPELINE"
+              title="从一束光，到屏幕上的一个像素。"
+              lead="照明、材质、阴影与后处理不是彼此独立的滤镜，而是一条连续的物理管线。切换下方四个阶段，观察 Bistro 夜景中每一环各自改变了什么。"
+            />
+            <div data-reveal>
+              <PipelineShowcase />
+            </div>
 
-            <div className="engine__grid">
-              <div className="engine__statement" data-reveal>
-                <h2>
-                  小，
-                  <br />
-                  是设计目标。
-                  <br />
-                  <em>物理正确，</em>
-                  <br />
-                  <em>是底线。</em>
-                </h2>
-                <p className="engine__latin">
-                  SMALL BY DESIGN.
-                  <br />
-                  PHYSICALLY CORRECT BY DEFAULT.
+            <div className="pillars">
+              <article className="pillar" data-reveal>
+                <span className="pillar__no">A</span>
+                <h3>小而可嵌入</h3>
+                <p>
+                  不强行塞给你编辑器、场景图或资产商店。只留下渲染核心，嵌进 App、车机或网页里。
                 </p>
-
-                <figure className="engine__diagram" data-reveal>
-                  <BrdfDiagram />
-                  <figcaption>LIGHT PATH / 一束光如何离开表面</figcaption>
-                </figure>
-              </div>
-
-              <div className="engine__body">
-                <p className="lede" data-reveal>
-                  大多数引擎在“效果”和“体积”之间做取舍。Filament
-                  把两者都当作约束：一个可以嵌进移动应用的渲染核心，仍然使用真实的 PBR、精确的 IBL
-                  和可验证的色彩管线。
+              </article>
+              <article className="pillar" data-reveal>
+                <span className="pillar__no">B</span>
+                <h3>物理相机模型</h3>
+                <p>
+                  用光圈 f-stop、快门速度与 ISO 感光度表达曝光。一盏灯有多亮，用流明和勒克斯说话。
                 </p>
-                <p data-reveal>
-                  它不替你决定世界长什么样。它只保证，光进入场景之后，会按照物理规律离开。
+              </article>
+              <article className="pillar" data-reveal>
+                <span className="pillar__no">C</span>
+                <h3>结果可校准</h3>
+                <p>
+                  光照能量守恒、材质参数有据可查，输出色域与色调映射明确——同一帧在每台设备上都对得上。
                 </p>
-
-                <div className="principles">
-                  <div className="principle" data-reveal>
-                    <span className="principle__key">TIGHT</span>
-                    <div>
-                      <h3>小，才能被嵌入</h3>
-                      <p>不把编辑器、场景图或资源管线强加给你。只留下渲染所需的骨架。</p>
-                    </div>
-                  </div>
-                  <div className="principle" data-reveal>
-                    <span className="principle__key">PHYSICAL</span>
-                    <div>
-                      <h3>每一步都可追溯</h3>
-                      <p>从 BRDF 到色调映射，参数有物理含义，结果可以被校准和复现。</p>
-                    </div>
-                  </div>
-                  <div className="principle" data-reveal>
-                    <span className="principle__key">PORTABLE</span>
-                    <div>
-                      <h3>同一套光，跨平台成立</h3>
-                      <p>材质与光照不因后端改变。差异被收敛在引擎里，而不是散落在内容里。</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              </article>
             </div>
           </div>
         </section>
 
-        <section className="section section--ink rendering" id="rendering">
+        {/* ============ 02 MATERIAL OPTICS ============ */}
+        <section className="chapter chapter--materials" id="materials">
           <div className="shell">
-            <SectionHead index="02" label="RENDERING" light />
-
-            <div className="rendering__intro">
-              <h2 data-reveal>
-                把每一帧，
-                <br />
-                <em>拆成可验证的物理。</em>
-              </h2>
-              <p data-reveal>
-                光照、材质、阴影、后处理，不是四个滤镜。它们是一条连续的图像管线，每一段都能被单独替换、验证和回退。
-              </p>
-            </div>
-
-            <div className="rendering__grid">
-              <figure className="rendering__figure" data-reveal>
-                <div className="rendering__image-wrap">
-                  <img
-                    src="./images/bistro-facade.webp"
-                    alt="Filament 官方 Bistro 场景实时渲染：夜间建筑立面、暖色壁灯、石材与玻璃细节"
-                    width="1280"
-                    height="850"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                  <span className="rendering__image-index mono-label">BISTRO / 01</span>
-                </div>
-                <figcaption>
-                  <span>官方示例 · 实时渲染</span>
-                  <span>IBL / SHADOWS / PBR</span>
-                </figcaption>
-              </figure>
-
-              <ol className="capabilities">
-                {capabilities.map((item) => (
-                  <li key={item.index} className="capability" data-reveal>
-                    <div className="capability__top">
-                      <span className="mono-label">{item.index}</span>
-                      <span className="mono-label">{item.key}</span>
-                    </div>
-                    <h3>{item.title}</h3>
-                    <p>{item.text}</p>
-                  </li>
-                ))}
-              </ol>
-            </div>
-
-            <div className="rendering__footer" data-reveal>
-              <span className="mono-label">PIPELINE</span>
-              <div className="rendering__path">
-                <span>Material</span>
-                <i />
-                <span>Lighting</span>
-                <i />
-                <span>Shadow</span>
-                <i />
-                <span>Post</span>
-                <i />
-                <span>Pixel</span>
-              </div>
+            <ChapterHead
+              index="02"
+              en="MATERIAL OPTICS · GGX"
+              title="材质不是贴图，是光的回答。"
+              lead="下面的材质球不依赖任何 WebGL 贴图，而是由 Cook-Torrance GGX 微表面方程逐像素求解光照与柔光箱反射。切换模型、拖动参数，直接观察金属、清漆、绒布与虹彩薄膜的物理差异。"
+            />
+            <div data-reveal>
+              <MaterialOpticsLab />
             </div>
           </div>
         </section>
 
-        <section className="section materials" id="materials">
+        {/* ============ 03 PLATFORMS ============ */}
+        <section className="chapter chapter--platforms" id="platforms">
           <div className="shell">
-            <SectionHead index="03" label="MATERIALS" />
-
-            <div className="materials__intro">
-              <h2 data-reveal>
-                材质不是贴图，
-                <br />
-                <em>是光的回答。</em>
-              </h2>
-              <p data-reveal>
-                一份 <code>.mat</code>{" "}
-                描述表面的物理意图，编译成各后端可执行的着色器。切换平台时，材质的语义不变。
-              </p>
-            </div>
-
-            <MaterialLab />
-
-            <div className="materials__note" data-reveal>
-              <span className="mono-label">MATERIAL SYSTEM / 04</span>
-              <p>
-                同一份材质，编译到 Metal、Vulkan、GLES 与 WebGPU。不是四套实现，而是同一种描述。
-              </p>
-              <a className="text-link" href={links.materials} target="_blank" rel="noreferrer">
-                阅读材质文档
-              </a>
+            <ChapterHead
+              index="03"
+              en="BACKEND TOPOLOGY"
+              title="同一套物理，跑在每一种 GPU 上。"
+              lead="材质与光照语义只属于上层一次。点击下方平台节点或左侧列表，查看 Filament 内核如何路由到 Metal、Vulkan 或 Web 后端。"
+            />
+            <div data-reveal>
+              <PlatformMatrix />
             </div>
           </div>
         </section>
 
-        <section className="section platforms" id="platforms">
+        {/* ============ 04 RELEASE ============ */}
+        <section className="chapter chapter--release" id="release">
           <div className="shell">
-            <SectionHead index="04" label="PLATFORMS" />
-
-            <div className="platforms__intro">
-              <h2 data-reveal>
-                一次编写，
-                <br />
-                <em>在每种光里成立。</em>
-              </h2>
-              <p data-reveal>
-                从一部中端手机到工作站，Filament
-                用同一套材质描述和渲染语义。平台差异被收敛在后端，而不是散落在内容里。
-              </p>
-            </div>
-
-            <div className="platforms__grid">
-              {platforms.map((platform) => (
-                <article className="platform-card" key={platform.index} data-reveal>
-                  <div className="platform-card__top">
-                    <span className="mono-label">{platform.index}</span>
-                    <span className="platform-card__dot" aria-hidden="true" />
-                  </div>
-                  <span className="platform-card__glyph">
-                    <PlatformGlyph name={platform.name} />
-                  </span>
-                  <h3>{platform.name}</h3>
-                  <p>{platform.backend}</p>
-                  <span>{platform.api}</span>
-                </article>
-              ))}
-            </div>
-
-            <div className="platforms__backends" data-reveal>
-              <span className="mono-label">BACKENDS</span>
-              <div>
-                <span>OPENGL 4.1+</span>
-                <span>OPENGL ES 3.0+</span>
-                <span>METAL</span>
-                <span>VULKAN 1.0</span>
-                <span>WEBGPU</span>
-                <span>WEBGL 2</span>
-              </div>
-              <span className="mono-label">C++17 / JAVA / JAVASCRIPT</span>
-            </div>
-          </div>
-        </section>
-
-        <section className="section section--ink release" id="release">
-          <div className="shell">
-            <SectionHead index="05" label="RELEASE" light />
-
             <div className="release__grid">
-              <div className="release__version" data-reveal>
-                <span className="mono-label">LATEST STABLE / 2026.12.14</span>
-                <div className="release__number">
+              <div className="release__hero" data-reveal>
+                <span className="chapter-head__en">04 / RELEASE NOTES</span>
+                <div className="release__ver">
                   1.82<span>.0</span>
                 </div>
-                <p>一次更安静的更新：更少的着色器分支，更小的材质，更准确的帧。</p>
+                <p className="release__date">LATEST STABLE · 2026.12.14</p>
+                <p className="release__lede">
+                  一次更安静、更紧凑的更新：更少的着色器分支，更小的材质字节流，以及更克制的空帧调度。
+                </p>
                 <a
-                  className="text-link text-link--light"
+                  className="btn btn--ghost btn--sm"
                   href={links.releaseNotes}
                   target="_blank"
                   rel="noreferrer"
                 >
-                  阅读完整发布说明
+                  阅读完整 Release Notes
                 </a>
               </div>
 
-              <ol className="release__list">
-                {releaseNotes.map((note) => (
-                  <li key={note.index} data-reveal>
-                    <span className="mono-label">{note.index}</span>
+              <div className="release__list">
+                {releaseItems.map((item, i) => (
+                  <article className="release-item" key={item.tag} data-reveal>
+                    <span className="release-item__tag">{item.tag}</span>
                     <div>
-                      <h3>{note.title}</h3>
-                      <p>{note.text}</p>
+                      <h3>{item.title}</h3>
+                      <p>{item.body}</p>
                     </div>
-                  </li>
+                    <span className="release-item__idx">0{i + 1}</span>
+                  </article>
                 ))}
-              </ol>
+
+                <div className="size-bench" data-reveal>
+                  <div className="size-bench__row">
+                    <span>通用 SPIR-V 材质体积</span>
+                    <div className="size-bench__track">
+                      <i style={{ width: "100%" }} />
+                    </div>
+                    <b>100%</b>
+                  </div>
+                  <div className="size-bench__row size-bench__row--opt">
+                    <span>v1.82 ID 重排后</span>
+                    <div className="size-bench__track">
+                      <i style={{ width: "85%" }} />
+                    </div>
+                    <b>≈ 85%</b>
+                  </div>
+                </div>
+              </div>
             </div>
 
-            <div className="release__previous" data-reveal>
-              <span className="mono-label">PREVIOUS / v1.81</span>
-              <p>
-                iridescence · anisotropy · diffuse transmission · retroreflection · 16-bit
-                normalized textures
-              </p>
+            <div className="release__prev" data-reveal>
+              <span className="mono-tag">PREVIOUS · v1.81</span>
+              <div className="release__prev-tags">
+                {[
+                  "iridescence 虹彩",
+                  "anisotropy 各向异性",
+                  "diffuse transmission 漫透射",
+                  "retroreflection 逆反射",
+                  "16-bit 归一化纹理",
+                ].map((t) => (
+                  <span key={t}>{t}</span>
+                ))}
+              </div>
+              <p>上面虹彩、拉丝与次表面预设，正来自这一代材质系统的扩展能力。</p>
             </div>
           </div>
         </section>
 
-        <section className="section start" id="start">
+        {/* ============ 05 QUICKSTART ============ */}
+        <section className="chapter chapter--start" id="start">
           <div className="shell">
-            <SectionHead index="06" label="START" />
-
             <div className="start__grid">
               <div className="start__copy">
-                <h2 data-reveal>
-                  从一次
-                  <br />
-                  <em>引擎初始化</em>
-                  <br />
-                  开始。
-                </h2>
+                <span className="chapter-head__en" data-reveal>
+                  05 / QUICKSTART
+                </span>
+                <h2 data-reveal>先让第一帧亮起来。</h2>
                 <p data-reveal>
-                  不需要完整的编辑器，也不需要一条固定的资源管线。创建 Engine、Renderer、View 和
-                  Scene，然后开始画。
+                  Filament
+                  的最小闭环只需要四个对象：Engine、Renderer、View、Scene。不需要完整引擎编辑器，也不需要迁移你现有的资源管线。
                 </p>
 
+                <ol className="core-list">
+                  {coreObjects.map((item, i) => (
+                    <li key={item.name} data-reveal>
+                      <span>0{i + 1}</span>
+                      <div>
+                        <code>{item.name}</code>
+                        <p>{item.desc}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+
                 <div className="start__links" data-reveal>
-                  <a className="text-link" href={links.docs} target="_blank" rel="noreferrer">
+                  <a href={links.docs} target="_blank" rel="noreferrer">
                     官方文档
                   </a>
-                  <a className="text-link" href={links.api} target="_blank" rel="noreferrer">
-                    API Reference
+                  <a href={links.api} target="_blank" rel="noreferrer">
+                    API 手册
                   </a>
-                  <a className="text-link" href={links.samples} target="_blank" rel="noreferrer">
-                    示例工程
+                  <a href={links.samples} target="_blank" rel="noreferrer">
+                    官方示例
                   </a>
-                  <a className="text-link" href={links.github} target="_blank" rel="noreferrer">
+                  <a href={links.github} target="_blank" rel="noreferrer">
                     GitHub
                   </a>
                 </div>
-
-                <p className="start__note" data-reveal>
-                  官方文档以英文维护；页面内容取自 v1.82.0。
-                </p>
               </div>
 
-              <div className="start__console" data-reveal>
+              <div className="start__code" data-reveal>
                 <QuickStart />
               </div>
             </div>
@@ -514,6 +373,6 @@ export default function App() {
       </main>
 
       <Footer />
-    </>
+    </div>
   );
 }

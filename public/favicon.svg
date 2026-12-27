@@ -1,6 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" fill="#171410"/>
-  <path d="M32 10c-8.2 0-14 5.5-14 13.2 0 4.6 2.2 7.6 4.6 10.2 1.8 2 2.8 3.4 3 5.6h12.8c.2-2.2 1.2-3.6 3-5.6 2.4-2.6 4.6-5.6 4.6-10.2C46 15.5 40.2 10 32 10Z" fill="none" stroke="#ede7db" stroke-width="2.4"/>
-  <path d="M24 44h16M27 50h10" stroke="#ede7db" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M28 40c0-5 4-5.6 4-8.8 0-2.2-2.2-2.8-3.4-1.4M36 40c0-5-4-5.6-4-8.8 0-2.2 2.2-2.8 3.4-1.4" fill="none" stroke="#b04a2a" stroke-width="2.2" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="t" x1="12" y1="52" x2="52" y2="12" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffb35c"/>
+      <stop offset=".55" stop-color="#ffd9a8"/>
+      <stop offset="1" stop-color="#6cc8ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="#090a0d"/>
+  <circle cx="32" cy="32" r="24" fill="none" stroke="#f3efe8" stroke-width="2.4"/>
+  <path d="M32 8l17 11M56 32L45 49M32 56L15 45M8 32l11-17" stroke="#f3efe8" stroke-opacity=".35" stroke-width="2"/>
+  <path d="M22 46c0-9 12-10 12-19 0-4.5-4.2-5.6-6.5-3M42 46c0-9-12-10-12-19 0-4.5 4.2-5.6 6.5-3" fill="none" stroke="url(#t)" stroke-width="3.6" stroke-linecap="round"/>
 </svg>
