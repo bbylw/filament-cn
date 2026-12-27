@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import { CodeBlock } from "./CodeBlock";
 
-type TargetId = "android" | "ios" | "cpp" | "web";
+type TargetId = "android" | "ios" | "cpp" | "web" | "mat";
 
 type Target = {
   id: TargetId;
@@ -13,7 +13,7 @@ type Target = {
   note: string;
 };
 
-const targets: Target[] = [
+const TARGETS: Target[] = [
   {
     id: "android",
     label: "Android",
@@ -29,7 +29,7 @@ val camera = engine.createCamera(EntityManager.get().create())
 view.camera = camera
 view.scene = scene
 renderer.render(view)`,
-    note: "Vulkan 与 OpenGL ES 3.0+ · Java / JNI 绑定",
+    note: "Vulkan · OpenGL ES 3.0+ · WebGPU · Java / JNI 绑定",
   },
   {
     id: "ios",
@@ -46,14 +46,14 @@ let camera = engine.createCamera(engine.entityManager.create())
 view.camera = camera
 view.scene = scene
 renderer.render(view)`,
-    note: "Metal · Swift 与 C++ 互操作",
+    note: "Metal 原生后端 · Swift 与 C++ 互操作",
   },
   {
     id: "cpp",
     label: "C++",
     command: "find_package(filament REQUIRED)",
     commandLabel: "CMAKE",
-    codeLabel: "LIFECYCLE / C++",
+    codeLabel: "LIFECYCLE / C++17",
     code: `#include <filament/Engine.h>
 #include <filament/Renderer.h>
 #include <filament/View.h>
@@ -67,7 +67,7 @@ Engine* engine = Engine::Builder()
 Renderer* renderer = engine->createRenderer();
 View* view = engine->createView();
 Scene* scene = engine->createScene();`,
-    note: "Vulkan · OpenGL 4.1+ · 原生 C++17",
+    note: "Vulkan · Metal · OpenGL 4.1+ · WebGPU · 原生 C++17",
   },
   {
     id: "web",
@@ -84,28 +84,54 @@ const renderer = engine.createRenderer();
 
 view.setScene(scene);
 renderer.render(view);`,
-    note: "WebGL 2 与 WebGPU · JavaScript 绑定",
+    note: "WebGL 2.0 与 WebGPU · Emscripten WASM",
+  },
+  {
+    id: "mat",
+    label: ".mat 材质",
+    command: "matc --platform all --api all -o tungsten.filamat tungsten.mat",
+    commandLabel: "MATC COMPILER CLI",
+    codeLabel: "MATERIAL / TUNGSTEN.MAT",
+    code: `material {
+  name : tungsten_copper,
+  shadingModel : lit,
+  parameters : [
+    { type : float3, name : baseColor },
+    { type : float,  name : metallic },
+    { type : float,  name : roughness }
+  ]
+}
+
+fragment {
+  void material(inout MaterialInputs material) {
+    prepareMaterial(material);
+    material.baseColor.rgb = materialParams.baseColor;
+    material.metallic = materialParams.metallic;
+    material.roughness = materialParams.roughness;
+  }
+}`,
+    note: "一份 .mat 声明，离线编译为 SPIR-V、Metal、GLSL 与 WGSL",
   },
 ];
 
 export function QuickStart() {
   const [active, setActive] = useState<TargetId>("android");
-  const target = targets.find((item) => item.id === active) ?? targets[0];
+  const target = TARGETS.find((item) => item.id === active) ?? TARGETS[0];
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
     event.preventDefault();
-    const index = targets.findIndex((item) => item.id === active);
+    const index = TARGETS.findIndex((item) => item.id === active);
     const direction = event.key === "ArrowRight" ? 1 : -1;
-    const next = targets[(index + direction + targets.length) % targets.length];
+    const next = TARGETS[(index + direction + TARGETS.length) % TARGETS.length];
     setActive(next.id);
     document.getElementById(`quickstart-tab-${next.id}`)?.focus();
   };
 
   return (
     <div className="quickstart">
-      <div className="quickstart__tabs" role="tablist" aria-label="平台入门">
-        {targets.map((item) => (
+      <div className="quickstart__tabs" role="tablist" aria-label="平台与材质快速入门">
+        {TARGETS.map((item) => (
           <button
             key={item.id}
             id={`quickstart-tab-${item.id}`}

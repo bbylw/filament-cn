@@ -1,23 +1,30 @@
 import { useState, type CSSProperties } from "react";
-import {
-  FilamentViewer,
-  DEFAULT_LIGHT,
-  LIGHT_PRESETS,
-  type BenchLight,
-  type PresetId,
-} from "./components/FilamentViewer";
-import { Header } from "./components/Header";
+import { ArchitectureAtlas } from "./components/ArchitectureAtlas";
+import { IncandescentCoil } from "./components/FilamentEmblem";
+import { FilamentSpine } from "./components/FilamentSpine";
+import { FilamentStage3D } from "./components/FilamentStage3D";
 import { Footer } from "./components/Footer";
-import { MaterialOpticsLab } from "./components/MaterialOpticsLab";
-import { PipelineShowcase } from "./components/PipelineShowcase";
-import { PlatformMatrix } from "./components/PlatformMatrix";
+import { Header } from "./components/Header";
+import { MaterialMatrixLab } from "./components/MaterialMatrixLab";
+import { OpticalCameraLab } from "./components/OpticalCameraLab";
 import { QuickStart } from "./components/QuickStart";
-import { kelvinHex } from "./lib/ggxSphere";
+import { ReleaseChronicle } from "./components/ReleaseChronicle";
+import {
+  DEFAULT_OPTICAL_LIGHT,
+  ILLUMINANT_ORDER,
+  ILLUMINANTS,
+  computeEv100,
+  kelvinDescriptor,
+  kelvinToHex,
+  kelvinToRgbCsv,
+  type IlluminantPresetId,
+  type OpticalLightState,
+} from "./lib/optics";
 import { links } from "./lib/site";
 import { useReveal } from "./lib/useReveal";
 import { useScrollSpy } from "./lib/useScrollSpy";
 
-function ChapterHead({
+function ActHeader({
   index,
   en,
   title,
@@ -29,13 +36,13 @@ function ChapterHead({
   lead: string;
 }) {
   return (
-    <header className="chapter-head" data-reveal>
-      <div className="chapter-head__meta">
-        <span className="chapter-head__index">{index}</span>
-        <span className="chapter-head__rule" aria-hidden="true" />
-        <span className="chapter-head__en">{en}</span>
+    <header className="act-head" data-reveal>
+      <div className="act-head__meta">
+        <span className="act-head__no">{index}</span>
+        <span className="act-head__line" aria-hidden="true" />
+        <span className="act-head__en">{en}</span>
       </div>
-      <div className="chapter-head__body">
+      <div className="act-head__content">
         <h2>{title}</h2>
         <p>{lead}</p>
       </div>
@@ -43,111 +50,113 @@ function ChapterHead({
   );
 }
 
-const releaseItems = [
-  {
-    tag: "SHADER",
-    title: "SRE 特化常量",
-    body: "针对特定设备裁剪着色器特化常量，减少通用分支在 GPU 上的执行与寄存器压力，让材质变体更贴近目标硬件。",
-  },
-  {
-    tag: "SHADOW",
-    title: "VSM 变体过滤",
-    body: "通过 variantFilter: [vsm] 保留色彩通道着色器变体；切换 VSM、DPCF、PCSS 阴影视图时不再因缺少变体而中断渲染。",
-  },
-  {
-    tag: "RUNTIME",
-    title: "SkipFrameHint",
-    body: "Renderer::skipFrame() 支持传入跳过提示。场景没有变化的帧可以直接省掉完整绘制开销，把电量还给移动设备。",
-  },
-  {
-    tag: "SIZE",
-    title: "SPIR-V 体积缩减约 15%",
-    body: "重新排列 Vulkan SPIR-V 指令 ID，压缩生成的着色器字节流，同时降低编译耗时与显存驻留压力。",
-  },
-];
-
-const coreObjects = [
-  { name: "Engine", desc: "创建渲染后端上下文，管理驱动与内存资源" },
-  { name: "Renderer", desc: "调度帧提交、Clear 与后处理执行时机" },
-  { name: "View", desc: "绑定相机、场景与色调映射 / Bloom 选项" },
-  { name: "Scene", desc: "承载可绘制实体、光源与环境光 IBL" },
+const CORE_OBJECTS = [
+  { name: "Engine", desc: "承载图形后端上下文、着色器与显存生命周期" },
+  { name: "Renderer", desc: "调度 SwapChain 帧提交、Clear 与后处理执行" },
+  { name: "View", desc: "绑定物理相机、场景以及色调映射 / Bloom 选项" },
+  { name: "Scene", desc: "管理可绘制实体、物理光源与预过滤 IBL 环境光" },
 ];
 
 export default function App() {
   const active = useScrollSpy();
   useReveal();
-  const [light, setLight] = useState<BenchLight>(DEFAULT_LIGHT);
 
-  const updateLight = (patch: Partial<BenchLight>) => setLight((cur) => ({ ...cur, ...patch }));
+  const [light, setLight] = useState<OpticalLightState>(DEFAULT_OPTICAL_LIGHT);
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [resetSignal, setResetSignal] = useState(0);
 
-  const applyPreset = (preset: PresetId) => {
-    const info = LIGHT_PRESETS[preset];
+  const updateLight = (patch: Partial<OpticalLightState>) =>
+    setLight((cur) => ({ ...cur, ...patch }));
+
+  const applyPreset = (preset: IlluminantPresetId) => {
+    const info = ILLUMINANTS[preset];
     setLight((cur) => ({
       ...cur,
       preset,
       kelvin: info.kelvin,
-      key: 1,
-      ibl: 1,
-      azimuth: 0,
     }));
   };
 
-  const thermal = kelvinHex(light.kelvin);
-  const kelvinPct = ((light.kelvin - 2000) / 8000) * 100;
+  const cyclePreset = () => {
+    const nextIdx = (ILLUMINANT_ORDER.indexOf(light.preset) + 1) % ILLUMINANT_ORDER.length;
+    applyPreset(ILLUMINANT_ORDER[nextIdx]);
+  };
+
+  const handleReset = () => {
+    setLight({ ...DEFAULT_OPTICAL_LIGHT });
+    setAutoRotate(true);
+    setResetSignal((n) => n + 1);
+  };
+
+  const filamentColor = kelvinToHex(light.kelvin);
+  const filamentRgb = kelvinToRgbCsv(light.kelvin);
+  const presetInfo = ILLUMINANTS[light.preset];
+  const luxNow = Math.round(presetInfo.lux * light.keyIntensity);
+  const ev100 = computeEv100(light.aperture, light.shutterDenom, light.iso);
+  const kelvinPct = ((light.kelvin - 1800) / (9000 - 1800)) * 100;
+  const beamX = 50 + Math.sin((light.azimuth * Math.PI) / 180) * 28;
 
   return (
     <div
-      className="spectral-app"
+      className="filament-app"
       style={
         {
-          "--thermal": thermal,
+          "--filament-color": filamentColor,
+          "--filament-rgb": filamentRgb,
+          "--filament-glow": `rgba(${filamentRgb}, 0.24)`,
+          "--filament-beam-x": `${beamX.toFixed(1)}%`,
         } as CSSProperties
       }
     >
-      <Header active={active} kelvin={light.kelvin} />
+      <div className="film-grain" aria-hidden="true" />
+
+      <Header
+        active={active}
+        kelvin={light.kelvin}
+        preset={light.preset}
+        onCyclePreset={cyclePreset}
+      />
+      <FilamentSpine active={active} />
 
       <main id="main">
-        {/* ============ HERO: SPECTRAL BENCH ============ */}
+        {/* ============ ACT I: INCANDESCENT CHAMBER HERO ============ */}
         <section className="hero" id="top">
-          <div className="hero__bg" aria-hidden="true">
-            <div className="hero__aurora" />
-            <div className="hero__grid" />
-          </div>
+          <div className="hero__ambient" aria-hidden="true" />
 
-          <div className="shell hero__grid-inner">
+          <div className="shell hero__layout">
             <div className="hero__copy">
-              <div className="hero__eyebrow" data-reveal>
-                <span className="hero__pulse" aria-hidden="true" />
-                <span>GOOGLE / REAL-TIME PBR ENGINE</span>
-              </div>
+              <p className="hero__kicker" data-reveal>
+                GOOGLE OPEN SOURCE · REAL-TIME PBR ENGINE
+              </p>
 
               <p className="hero__latin" data-reveal>
-                Lumen, materia, <em>veritas.</em>
+                Ex tenebris, <em>lux physica.</em>
               </p>
 
               <h1 className="hero__title" data-reveal>
-                让光，
+                一根灯丝，
                 <br />
-                <span className="hero__title-grad">服从物理</span>。
+                点亮物理世界。
               </h1>
 
               <p className="hero__lede" data-reveal>
-                Filament 是 Google 开源的实时物理渲染引擎。从 lux 照度、黑体色温到 GGX
-                微表面反射与电影级色调映射——每一束光都有可推导的去向，在手机、桌面与浏览器里同样成立。
+                Filament 将真实世界的照度（lux）、黑体色温（K）、微表面反射方程与物理相机曝光，
+                凝练为一个小巧而克制的实时渲染内核——从 Android、iOS 到桌面与 Web
+                浏览器，同一束光始终成立。
               </p>
 
               <div className="hero__actions" data-reveal>
-                <a className="btn btn--thermal" href="#materials">
-                  探索材质光学
+                <a className="btn-solid" href="#camera">
+                  体验相机与 HDR
                 </a>
-                <a className="btn btn--ghost" href="#start">
-                  快速开始
+                <a className="btn-line" href="#materials">
+                  进入材质矩阵
                 </a>
               </div>
 
-              <dl className="hero__stats" data-reveal>
+              <dl className="hero__facts" data-reveal>
                 <div>
-                  <dt>LATEST</dt>
+                  <dt>VERSION</dt>
                   <dd>1.82.0</dd>
                 </div>
                 <div>
@@ -155,216 +164,241 @@ export default function App() {
                   <dd>Apache-2.0</dd>
                 </div>
                 <div>
-                  <dt>PLATFORMS</dt>
-                  <dd>6 端原生</dd>
+                  <dt>BACKENDS</dt>
+                  <dd>5 大原生后端</dd>
                 </div>
               </dl>
             </div>
 
-            <div className="hero__bench" data-reveal>
-              <FilamentViewer light={light} onChange={updateLight} onPreset={applyPreset} />
+            <div className="hero__stage" data-reveal>
+              <FilamentStage3D
+                light={light}
+                onChange={updateLight}
+                autoRotate={autoRotate}
+                onToggleAutoRotate={() => setAutoRotate((v) => !v)}
+                resetSignal={resetSignal}
+              />
             </div>
           </div>
 
-          <div className="shell hero__kelvinbar" aria-label={`当前主光色温 ${light.kelvin} 开尔文`}>
-            <span className="hero__kelvinbar-tag">BLACKBODY SPECTRUM</span>
-            <div className="kelvin-track" aria-hidden="true">
-              <span className="kelvin-track__marker" style={{ left: `${kelvinPct}%` }} />
-            </div>
-            <div className="kelvin-labels" aria-hidden="true">
-              <span>2000K</span>
-              <span>3200K 钨丝</span>
-              <span>4300K</span>
-              <span>6500K D65</span>
-              <span>10000K 天光</span>
+          {/* Full-width bottom Tungsten Dimmer Strip */}
+          <div className="shell dimmer-wrap" data-reveal>
+            <div className="dimmer" aria-label="钨丝灯色温与光强控制台">
+              <div className="dimmer__coil">
+                <IncandescentCoil
+                  kelvin={light.kelvin}
+                  intensity={light.keyIntensity}
+                  className="dimmer__svg"
+                />
+                <div className="dimmer__readout">
+                  <strong>{Math.round(light.kelvin)} K</strong>
+                  <span>{kelvinDescriptor(light.kelvin)}</span>
+                </div>
+              </div>
+
+              <div className="dimmer__center">
+                <div className="dimmer__kelvin-head">
+                  <span>黑体色温 BLACKBODY SPECTRUM</span>
+                  <span className="mono-dim">
+                    {(luxNow / 1000).toFixed(1)}k lx · EV<sub>100</sub> {ev100.toFixed(1)}
+                  </span>
+                </div>
+
+                <label className="kelvin-slider">
+                  <span className="sr-only">黑体色温（1800K 到 9000K）</span>
+                  <input
+                    id="hero-kelvin-slider"
+                    type="range"
+                    min="1800"
+                    max="9000"
+                    step="50"
+                    value={light.kelvin}
+                    style={{ "--kp": `${kelvinPct}%` } as CSSProperties}
+                    onChange={(e) => updateLight({ kelvin: Number(e.target.value) })}
+                  />
+                </label>
+
+                <div className="dimmer__presets" role="group" aria-label="标准光源预设">
+                  {ILLUMINANT_ORDER.map((id) => {
+                    const p = ILLUMINANTS[id];
+                    const selected = light.preset === id && light.kelvin === p.kelvin;
+                    return (
+                      <button
+                        key={id}
+                        id={`illuminant-${id}`}
+                        type="button"
+                        aria-pressed={selected}
+                        className={selected ? "is-active" : ""}
+                        onClick={() => applyPreset(id)}
+                      >
+                        <i aria-hidden="true" style={{ background: kelvinToHex(p.kelvin) }} />
+                        <span>{p.label}</span>
+                        <small>{p.kelvin}K</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="dimmer__right">
+                <label className="hair-slider">
+                  <span className="hair-slider__top">
+                    <span>主光光强</span>
+                    <output>{Math.round(light.keyIntensity * 100)}%</output>
+                  </span>
+                  <input
+                    id="hero-intensity-slider"
+                    type="range"
+                    min="0.2"
+                    max="2"
+                    step="0.02"
+                    value={light.keyIntensity}
+                    style={
+                      { "--p": `${((light.keyIntensity - 0.2) / 1.8) * 100}%` } as CSSProperties
+                    }
+                    onChange={(e) => updateLight({ keyIntensity: Number(e.target.value) })}
+                  />
+                </label>
+
+                <label className="hair-slider">
+                  <span className="hair-slider__top">
+                    <span>环境光 IBL</span>
+                    <output>{Math.round(light.iblIntensity * 100)}%</output>
+                  </span>
+                  <input
+                    id="hero-ibl-slider"
+                    type="range"
+                    min="0"
+                    max="2"
+                    step="0.02"
+                    value={light.iblIntensity}
+                    style={{ "--p": `${(light.iblIntensity / 2) * 100}%` } as CSSProperties}
+                    onChange={(e) => updateLight({ iblIntensity: Number(e.target.value) })}
+                  />
+                </label>
+
+                <div className="dimmer__toggles">
+                  <button
+                    type="button"
+                    aria-pressed={autoRotate}
+                    onClick={() => setAutoRotate((v) => !v)}
+                  >
+                    {autoRotate ? "旋转：开" : "旋转：关"}
+                  </button>
+                  <button type="button" onClick={handleReset}>
+                    复位
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* ============ 01 IMAGE PIPELINE ============ */}
-        <section className="chapter chapter--pipeline" id="pipeline">
+        {/* ============ ACT II: CAMERA, HDR & PIPELINE ============ */}
+        <section className="act" id="camera">
           <div className="shell">
-            <ChapterHead
+            <ActHeader
               index="01"
-              en="IMAGE PIPELINE"
-              title="从一束光，到屏幕上的一个像素。"
-              lead="照明、材质、阴影与后处理不是彼此独立的滤镜，而是一条连续的物理管线。切换下方四个阶段，观察 Bistro 夜景中每一环各自改变了什么。"
+              en="CAMERA, HDR & PIPELINE"
+              title="从十万 lux，到屏幕上的一个像素。"
+              lead="光圈、快门与 ISO 决定线性 HDR 能量如何落入感光器；拖动分屏帘幕实时对照 AgX、ACES、PBR Neutral 与未映射线性的高光滚降差异。"
             />
             <div data-reveal>
-              <PipelineShowcase />
-            </div>
-
-            <div className="pillars">
-              <article className="pillar" data-reveal>
-                <span className="pillar__no">A</span>
-                <h3>小而可嵌入</h3>
-                <p>
-                  不强行塞给你编辑器、场景图或资产商店。只留下渲染核心，嵌进 App、车机或网页里。
-                </p>
-              </article>
-              <article className="pillar" data-reveal>
-                <span className="pillar__no">B</span>
-                <h3>物理相机模型</h3>
-                <p>
-                  用光圈 f-stop、快门速度与 ISO 感光度表达曝光。一盏灯有多亮，用流明和勒克斯说话。
-                </p>
-              </article>
-              <article className="pillar" data-reveal>
-                <span className="pillar__no">C</span>
-                <h3>结果可校准</h3>
-                <p>
-                  光照能量守恒、材质参数有据可查，输出色域与色调映射明确——同一帧在每台设备上都对得上。
-                </p>
-              </article>
+              <OpticalCameraLab light={light} onChange={updateLight} />
             </div>
           </div>
         </section>
 
-        {/* ============ 02 MATERIAL OPTICS ============ */}
-        <section className="chapter chapter--materials" id="materials">
+        {/* ============ ACT III: MATERIAL MATRIX ============ */}
+        <section className="act act--chamber" id="materials">
           <div className="shell">
-            <ChapterHead
+            <ActHeader
               index="02"
-              en="MATERIAL OPTICS · GGX"
+              en="MATERIAL MATRIX · GGX"
               title="材质不是贴图，是光的回答。"
-              lead="下面的材质球不依赖任何 WebGL 贴图，而是由 Cook-Torrance GGX 微表面方程逐像素求解光照与柔光箱反射。切换模型、拖动参数，直接观察金属、清漆、绒布与虹彩薄膜的物理差异。"
+              lead="在上方标本架横扫指针，对比六种物理材质如何回应同一束光；选中任意球体后，可直接拖动球面光源并实时查看微表面 BRDF 极坐标波瓣。"
             />
             <div data-reveal>
-              <MaterialOpticsLab />
+              <MaterialMatrixLab />
             </div>
           </div>
         </section>
 
-        {/* ============ 03 PLATFORMS ============ */}
-        <section className="chapter chapter--platforms" id="platforms">
+        {/* ============ ACT IV: ARCHITECTURE & BACKENDS ============ */}
+        <section className="act" id="architecture">
           <div className="shell">
-            <ChapterHead
+            <ActHeader
               index="03"
-              en="BACKEND TOPOLOGY"
+              en="BACKEND TOPOLOGY & TOOLCHAIN"
               title="同一套物理，跑在每一种 GPU 上。"
-              lead="材质与光照语义只属于上层一次。点击下方平台节点或左侧列表，查看 Filament 内核如何路由到 Metal、Vulkan 或 Web 后端。"
+              lead="上层只描述一次材质与光照语义。点击平台查看 C++17 内核如何路由到 Vulkan、Metal、OpenGL、WebGPU 与 WebGL 2.0，以及配套工具链与 glTF 2.0 扩展支持。"
             />
             <div data-reveal>
-              <PlatformMatrix />
+              <ArchitectureAtlas />
             </div>
           </div>
         </section>
 
-        {/* ============ 04 RELEASE ============ */}
-        <section className="chapter chapter--release" id="release">
+        {/* ============ ACT V: RELEASE CHRONICLE ============ */}
+        <section className="act act--chamber" id="release">
           <div className="shell">
-            <div className="release__grid">
-              <div className="release__hero" data-reveal>
-                <span className="chapter-head__en">04 / RELEASE NOTES</span>
-                <div className="release__ver">
-                  1.82<span>.0</span>
-                </div>
-                <p className="release__date">LATEST STABLE · 2026.12.14</p>
-                <p className="release__lede">
-                  一次更安静、更紧凑的更新：更少的着色器分支，更小的材质字节流，以及更克制的空帧调度。
-                </p>
-                <a
-                  className="btn btn--ghost btn--sm"
-                  href={links.releaseNotes}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  阅读完整 Release Notes
-                </a>
-              </div>
-
-              <div className="release__list">
-                {releaseItems.map((item, i) => (
-                  <article className="release-item" key={item.tag} data-reveal>
-                    <span className="release-item__tag">{item.tag}</span>
-                    <div>
-                      <h3>{item.title}</h3>
-                      <p>{item.body}</p>
-                    </div>
-                    <span className="release-item__idx">0{i + 1}</span>
-                  </article>
-                ))}
-
-                <div className="size-bench" data-reveal>
-                  <div className="size-bench__row">
-                    <span>通用 SPIR-V 材质体积</span>
-                    <div className="size-bench__track">
-                      <i style={{ width: "100%" }} />
-                    </div>
-                    <b>100%</b>
-                  </div>
-                  <div className="size-bench__row size-bench__row--opt">
-                    <span>v1.82 ID 重排后</span>
-                    <div className="size-bench__track">
-                      <i style={{ width: "85%" }} />
-                    </div>
-                    <b>≈ 85%</b>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="release__prev" data-reveal>
-              <span className="mono-tag">PREVIOUS · v1.81</span>
-              <div className="release__prev-tags">
-                {[
-                  "iridescence 虹彩",
-                  "anisotropy 各向异性",
-                  "diffuse transmission 漫透射",
-                  "retroreflection 逆反射",
-                  "16-bit 归一化纹理",
-                ].map((t) => (
-                  <span key={t}>{t}</span>
-                ))}
-              </div>
-              <p>上面虹彩、拉丝与次表面预设，正来自这一代材质系统的扩展能力。</p>
+            <ActHeader
+              index="04"
+              en="RELEASE MONOGRAPH"
+              title="克制而精密的内核演进。"
+              lead="每一代发布都围绕更低的移动端开销、更紧凑的着色器体积与更忠实的光学表现。"
+            />
+            <div data-reveal>
+              <ReleaseChronicle />
             </div>
           </div>
         </section>
 
-        {/* ============ 05 QUICKSTART ============ */}
-        <section className="chapter chapter--start" id="start">
+        {/* ============ ACT VI: QUICKSTART ============ */}
+        <section className="act" id="start">
           <div className="shell">
-            <div className="start__grid">
-              <div className="start__copy">
-                <span className="chapter-head__en" data-reveal>
-                  05 / QUICKSTART
-                </span>
+            <div className="start-split">
+              <div className="start-split__copy">
+                <div className="act-head__meta" data-reveal>
+                  <span className="act-head__no">05</span>
+                  <span className="act-head__line" aria-hidden="true" />
+                  <span className="act-head__en">QUICKSTART</span>
+                </div>
                 <h2 data-reveal>先让第一帧亮起来。</h2>
                 <p data-reveal>
-                  Filament
-                  的最小闭环只需要四个对象：Engine、Renderer、View、Scene。不需要完整引擎编辑器，也不需要迁移你现有的资源管线。
+                  Filament 的最小渲染闭环只需要四个核心对象：Engine、Renderer、View、Scene。
+                  不需要迁移资产管线，也不必引入庞大的编辑器运行时。
                 </p>
 
-                <ol className="core-list">
-                  {coreObjects.map((item, i) => (
-                    <li key={item.name} data-reveal>
+                <ol className="core-objects">
+                  {CORE_OBJECTS.map((obj, i) => (
+                    <li key={obj.name} data-reveal>
                       <span>0{i + 1}</span>
                       <div>
-                        <code>{item.name}</code>
-                        <p>{item.desc}</p>
+                        <code>{obj.name}</code>
+                        <p>{obj.desc}</p>
                       </div>
                     </li>
                   ))}
                 </ol>
 
-                <div className="start__links" data-reveal>
+                <div className="start-links" data-reveal>
                   <a href={links.docs} target="_blank" rel="noreferrer">
-                    官方文档
+                    官方文档 ↗
+                  </a>
+                  <a href={links.materials} target="_blank" rel="noreferrer">
+                    材质参考 ↗
                   </a>
                   <a href={links.api} target="_blank" rel="noreferrer">
-                    API 手册
-                  </a>
-                  <a href={links.samples} target="_blank" rel="noreferrer">
-                    官方示例
+                    API 手册 ↗
                   </a>
                   <a href={links.github} target="_blank" rel="noreferrer">
-                    GitHub
+                    GitHub ↗
                   </a>
                 </div>
               </div>
 
-              <div className="start__code" data-reveal>
+              <div className="start-split__code" data-reveal>
                 <QuickStart />
               </div>
             </div>
@@ -372,7 +406,7 @@ export default function App() {
         </section>
       </main>
 
-      <Footer />
+      <Footer kelvin={light.kelvin} />
     </div>
   );
 }

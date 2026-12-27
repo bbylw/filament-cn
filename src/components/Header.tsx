@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from "react";
+import { ILLUMINANT_ORDER, ILLUMINANTS, kelvinToHex, type IlluminantPresetId } from "../lib/optics";
 import { links, sections, type SectionId } from "../lib/site";
-import { kelvinHex } from "../lib/ggxSphere";
-import { LogoMark } from "./Logo";
+import { FilamentMark } from "./FilamentEmblem";
 
 type HeaderProps = {
   active: SectionId | null;
   kelvin: number;
+  preset: IlluminantPresetId;
+  onCyclePreset: () => void;
 };
 
-export function Header({ active, kelvin }: HeaderProps) {
+export function Header({ active, kelvin, preset, onCyclePreset }: HeaderProps) {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 16);
+    const onScroll = () => setScrolled(window.scrollY > 18);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -25,7 +27,10 @@ export function Header({ active, kelvin }: HeaderProps) {
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        toggleRef.current?.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => {
@@ -35,14 +40,17 @@ export function Header({ active, kelvin }: HeaderProps) {
   }, [open]);
 
   useEffect(() => {
-    if (open) return;
     const mq = window.matchMedia("(min-width: 1025px)");
     const closeOnDesktop = () => {
       if (mq.matches) setOpen(false);
     };
     mq.addEventListener("change", closeOnDesktop);
     return () => mq.removeEventListener("change", closeOnDesktop);
-  }, [open]);
+  }, []);
+
+  const nextPresetId =
+    ILLUMINANT_ORDER[(ILLUMINANT_ORDER.indexOf(preset) + 1) % ILLUMINANT_ORDER.length];
+  const color = kelvinToHex(kelvin);
 
   return (
     <>
@@ -52,9 +60,9 @@ export function Header({ active, kelvin }: HeaderProps) {
       <header className={`masthead${scrolled || open ? " is-solid" : ""}`}>
         <div className="masthead__inner">
           <a className="brand" href="#top" aria-label="Filament 首页">
-            <LogoMark className="brand__mark" />
+            <FilamentMark className="brand__mark" kelvin={kelvin} />
             <span className="brand__name">Filament</span>
-            <span className="brand__ver">1.82.0</span>
+            <span className="brand__ver">v1.82</span>
           </a>
 
           <nav className="masthead__nav" aria-label="章节导航">
@@ -72,26 +80,30 @@ export function Header({ active, kelvin }: HeaderProps) {
           </nav>
 
           <div className="masthead__right">
-            <span className="thermal-badge" title="首屏主光当前色温">
-              <i
-                aria-hidden="true"
-                style={{
-                  background: kelvinHex(kelvin),
-                  boxShadow: `0 0 10px ${kelvinHex(kelvin)}`,
-                }}
-              />
-              {Math.round(kelvin)} K
-            </span>
+            <button
+              type="button"
+              id="header-kelvin-cycle"
+              className="kelvin-cycle"
+              onClick={onCyclePreset}
+              title={`点击切换光源（下一个：${ILLUMINANTS[nextPresetId].label} ${ILLUMINANTS[nextPresetId].kelvin}K）`}
+              aria-label={`当前色温 ${Math.round(kelvin)}K，点击切换到${ILLUMINANTS[nextPresetId].label}`}
+            >
+              <i aria-hidden="true" style={{ background: color, boxShadow: `0 0 10px ${color}` }} />
+              <span>{Math.round(kelvin)}K</span>
+            </button>
+
             <a className="masthead__gh" href={links.github} target="_blank" rel="noreferrer">
               GitHub
             </a>
+
             <button
               ref={toggleRef}
               type="button"
+              id="mobile-menu-toggle"
               className={`menu-btn${open ? " is-open" : ""}`}
               aria-expanded={open}
               aria-controls="mobile-menu"
-              aria-label={open ? "关闭菜单" : "打开菜单"}
+              aria-label={open ? "关闭导航菜单" : "打开导航菜单"}
               onClick={() => setOpen((v) => !v)}
             >
               <span aria-hidden="true">
@@ -104,8 +116,14 @@ export function Header({ active, kelvin }: HeaderProps) {
       </header>
 
       {open && (
-        <div className="mobile-drawer" id="mobile-menu">
-          <nav aria-label="移动端章节导航">
+        <div
+          className="mobile-drawer"
+          id="mobile-menu"
+          role="dialog"
+          aria-modal="true"
+          aria-label="移动端章节导航"
+        >
+          <nav>
             {sections.map((s) => (
               <a key={s.id} href={`#${s.id}`} onClick={() => setOpen(false)}>
                 <span className="mono">{s.index}</span>

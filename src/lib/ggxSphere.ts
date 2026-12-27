@@ -3,8 +3,11 @@
  * Evaluates microfacet D/G/F terms, Fresnel, prefiltered-approximated studio
  * softbox reflections, clearcoat, Charlie-like sheen, subsurface wrap,
  * anisotropy and thin-film iridescence — then tone maps with ACES.
- * Runs without WebGL so every browser sees real physically-based shading.
  */
+
+import { clamp, kelvinToHex, srgbToLinear } from "./optics";
+
+export { kelvinToHex };
 
 export type EnvPreset = "studio" | "tungsten" | "daylight" | "neon";
 
@@ -20,23 +23,20 @@ export type MaterialParams = {
   anisotropy: number;
   env: EnvPreset;
   keyIntensity: number;
-  lightAzimuth: number; // degrees
+  lightAzimuth: number; // degrees (-180..180)
+  lightElevation: number; // degrees (-35..75)
 };
 
 export const ENV_LABELS: Record<EnvPreset, { label: string; desc: string }> = {
   studio: { label: "中性影棚", desc: "三盏柔光箱 · 5500K 标准显色" },
-  tungsten: { label: "钨丝暗房", desc: "3200K 暖主光 · 冷色轮廓补光" },
+  tungsten: { label: "钨丝暗房", desc: "2800K 暖主光 · 冷色轮廓补光" },
   daylight: { label: "晴朗户外", desc: "6500K D65 日光 · 蓝天漫射环境" },
-  neon: { label: "霓虹街景", desc: "品红与青色高对比双色光源" },
+  neon: { label: "霓虹街景", desc: "暖洋红与青蓝高对比双色光源" },
 };
-
-function srgbToLinear(c: number) {
-  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-}
 
 function hexToLinear(hex: string): [number, number, number] {
   const clean = hex.replace("#", "");
-  const num = parseInt(clean, 16);
+  const num = parseInt(clean.length === 6 ? clean : "d48152", 16);
   return [
     srgbToLinear(((num >> 16) & 255) / 255),
     srgbToLinear(((num >> 8) & 255) / 255),
@@ -44,26 +44,15 @@ function hexToLinear(hex: string): [number, number, number] {
   ];
 }
 
-function linearToSrgbByte(c: number) {
-  const v = Math.max(0, Math.min(1, c));
+function linearToSrgbByte(c: number): number {
+  const v = clamp(c, 0, 1);
   const s = v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
   return Math.round(s * 255);
 }
 
-function aces(x: number) {
+function aces(x: number): number {
   const v = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
-  return Math.max(0, Math.min(1, v));
-}
-
-function kelvinLinear(k: number): [number, number, number] {
-  const t = k / 100;
-  const r = t <= 66 ? 255 : 329.7 * Math.pow(t - 60, -0.1332);
-  const g =
-    t <= 66
-      ? 99.4708025861 * Math.log(t) - 161.1195681661
-      : 288.1221695283 * Math.pow(t - 60, -0.0755);
-  const b = t >= 66 ? 255 : 138.5177312231 * Math.log(Math.max(10, t - 10)) - 305.0447927307;
-  return [srgbToLinear(r / 255), srgbToLinear(g / 255), srgbToLinear(b / 255)];
+  return clamp(v, 0, 1);
 }
 
 type Vec3 = [number, number, number];
@@ -78,7 +67,7 @@ const cross = (a: Vec3, b: Vec3): Vec3 => [
   a[0] * b[1] - a[1] * b[0],
 ];
 const smoothstep = (e0: number, e1: number, x: number) => {
-  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0 || 1e-6)));
+  const t = clamp((x - e0) / (e1 - e0 || 1e-6), 0, 1);
   return t * t * (3 - 2 * t);
 };
 
@@ -114,16 +103,16 @@ function envConfig(env: EnvPreset): EnvConfig {
     case "tungsten":
       return {
         boxes: [
-          makeBox([-0.6, 0.55, 0.7], 0.3, 0.22, 5.2, [1, 0.66, 0.34]),
-          makeBox([0.88, 0.3, 0.3], 0.08, 0.5, 4.2, [0.55, 0.78, 1]),
+          makeBox([-0.6, 0.55, 0.7], 0.3, 0.22, 5.5, [1, 0.64, 0.3]),
+          makeBox([0.88, 0.3, 0.3], 0.08, 0.5, 3.8, [0.85, 0.68, 0.52]),
           makeBox([0, 0.95, -0.2], 0.4, 0.16, 2.4, [1, 0.78, 0.52]),
         ],
-        sky: [0.22, 0.13, 0.08],
-        horizon: [0.32, 0.18, 0.1],
-        ground: [0.14, 0.08, 0.05],
-        ambient: 0.13,
-        light1Color: [1, 0.62, 0.3],
-        light2Color: [0.5, 0.75, 1],
+        sky: [0.24, 0.13, 0.07],
+        horizon: [0.36, 0.19, 0.1],
+        ground: [0.13, 0.07, 0.04],
+        ambient: 0.14,
+        light1Color: [1, 0.6, 0.28],
+        light2Color: [0.95, 0.72, 0.48],
       };
     case "daylight":
       return {
@@ -142,30 +131,30 @@ function envConfig(env: EnvPreset): EnvConfig {
     case "neon":
       return {
         boxes: [
-          makeBox([-0.75, 0.45, 0.6], 0.24, 0.42, 7, [1, 0.16, 0.58]),
-          makeBox([0.85, 0.35, 0.5], 0.16, 0.5, 7, [0.12, 0.92, 1]),
-          makeBox([0, 0.95, 0.2], 0.4, 0.12, 2.2, [0.75, 0.5, 1]),
+          makeBox([-0.75, 0.45, 0.6], 0.24, 0.42, 7.2, [1, 0.32, 0.18]),
+          makeBox([0.85, 0.35, 0.5], 0.16, 0.5, 7.0, [0.16, 0.88, 0.96]),
+          makeBox([0, 0.95, 0.2], 0.4, 0.12, 2.2, [1, 0.76, 0.36]),
         ],
-        sky: [0.08, 0.04, 0.16],
-        horizon: [0.22, 0.08, 0.26],
-        ground: [0.02, 0.02, 0.05],
-        ambient: 0.07,
-        light1Color: [1, 0.18, 0.6],
-        light2Color: [0.15, 0.95, 1],
+        sky: [0.06, 0.08, 0.12],
+        horizon: [0.22, 0.11, 0.09],
+        ground: [0.02, 0.02, 0.03],
+        ambient: 0.08,
+        light1Color: [1, 0.34, 0.18],
+        light2Color: [0.18, 0.9, 1],
       };
     default:
       return {
         boxes: [
-          makeBox([-0.55, 0.62, 0.72], 0.34, 0.25, 6.2, [1, 0.96, 0.9]),
-          makeBox([0.88, 0.24, 0.48], 0.09, 0.5, 7.5, [0.86, 0.94, 1]),
-          makeBox([0.05, 0.95, -0.28], 0.55, 0.16, 3.6, [1, 1, 1]),
+          makeBox([-0.55, 0.62, 0.72], 0.34, 0.25, 6.2, [1, 0.95, 0.88]),
+          makeBox([0.88, 0.24, 0.48], 0.09, 0.5, 7.2, [0.88, 0.93, 1]),
+          makeBox([0.05, 0.95, -0.28], 0.55, 0.16, 3.6, [1, 0.99, 0.97]),
         ],
-        sky: [0.2, 0.22, 0.26],
-        horizon: [0.42, 0.4, 0.38],
-        ground: [0.16, 0.13, 0.11],
-        ambient: 0.16,
-        light1Color: [1, 0.97, 0.92],
-        light2Color: [0.72, 0.88, 1],
+        sky: [0.2, 0.21, 0.23],
+        horizon: [0.42, 0.39, 0.35],
+        ground: [0.15, 0.12, 0.1],
+        ambient: 0.17,
+        light1Color: [1, 0.96, 0.9],
+        light2Color: [0.76, 0.88, 1],
       };
   }
 }
@@ -178,19 +167,16 @@ function sampleSoftbox(R: Vec3, box: Softbox, roughness: number): number {
   const blur = 0.03 + roughness * 0.95;
   const cx = smoothstep(box.hu + blur, Math.max(0, box.hu - blur * 0.55), x);
   const cy = smoothstep(box.hv + blur, Math.max(0, box.hv - blur * 0.55), y);
-  // Energy conservation approximation as roughness spreads highlights
   const energy = 1 / (1 + roughness * roughness * 3.4);
   return cx * cy * box.intensity * energy;
 }
 
 function sampleEnv(R: Vec3, roughness: number, cfg: EnvConfig): Vec3 {
   const ry = R[1];
-  let r =
-    cfg.ground[0] + (cfg.sky[0] - cfg.ground[0]) * Math.min(1, Math.max(0, (ry + 0.35) / 1.1));
-  let g =
-    cfg.ground[1] + (cfg.sky[1] - cfg.ground[1]) * Math.min(1, Math.max(0, (ry + 0.35) / 1.1));
-  let b =
-    cfg.ground[2] + (cfg.sky[2] - cfg.ground[2]) * Math.min(1, Math.max(0, (ry + 0.35) / 1.1));
+  const t = clamp((ry + 0.35) / 1.1, 0, 1);
+  let r = cfg.ground[0] + (cfg.sky[0] - cfg.ground[0]) * t;
+  let g = cfg.ground[1] + (cfg.sky[1] - cfg.ground[1]) * t;
+  let b = cfg.ground[2] + (cfg.sky[2] - cfg.ground[2]) * t;
   const band = Math.exp(-Math.pow(ry * 4.2, 2)) * (0.7 - roughness * 0.35);
   r += cfg.horizon[0] * band;
   g += cfg.horizon[1] * band;
@@ -214,9 +200,15 @@ function iridescenceF0(cosTheta: number, strength: number): Vec3 {
   ];
 }
 
-export function renderGgxSphere(canvas: HTMLCanvasElement, params: MaterialParams, size = 360) {
-  canvas.width = size;
-  canvas.height = size;
+function keyScale(x: number) {
+  return x * 0.26;
+}
+
+export function renderGgxSphere(canvas: HTMLCanvasElement, params: MaterialParams, size = 340) {
+  if (canvas.width !== size || canvas.height !== size) {
+    canvas.width = size;
+    canvas.height = size;
+  }
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const img = ctx.createImageData(size, size);
@@ -227,14 +219,16 @@ export function renderGgxSphere(canvas: HTMLCanvasElement, params: MaterialParam
   const metallic = params.metallic;
   const rough = Math.max(0.045, params.roughness);
   const alpha = rough * rough;
-  const aniso = Math.max(0, Math.min(0.85, params.anisotropy));
+  const aniso = clamp(params.anisotropy, 0, 0.85);
 
-  // Key light direction from azimuth (degrees around Z) + elevation
+  // Spherical key light direction from azimuth & elevation
   const az = (params.lightAzimuth * Math.PI) / 180;
-  const L1 = norm([-Math.cos(az) * 0.78, Math.sin(az) * 0.62 + 0.35, 0.78]);
+  const el = (clamp(params.lightElevation, -45, 78) * Math.PI) / 180;
+  const cosEl = Math.cos(el);
+  const L1 = norm([Math.sin(az) * cosEl, Math.sin(el), Math.cos(az) * cosEl * 0.9 + 0.28]);
   const L2 = norm([0.78, 0.38, 0.3]);
   const V: Vec3 = [0, 0, 1];
-  const keyStrength = 3.4 * params.keyIntensity;
+  const keyStrength = 3.5 * params.keyIntensity;
 
   const f0Base: Vec3 = [
     base[0] * metallic + 0.04 * (1 - metallic),
@@ -256,7 +250,6 @@ export function renderGgxSphere(canvas: HTMLCanvasElement, params: MaterialParam
     const NdotH = Math.max(0, dot(N, H));
     const VdotH = Math.max(0, dot(V, H));
 
-    // Anisotropic / isotropic GGX D
     let D: number;
     if (aniso > 0.01) {
       const up: Vec3 = Math.abs(N[1]) < 0.95 ? [0, 1, 0] : [1, 0, 0];
@@ -264,8 +257,7 @@ export function renderGgxSphere(canvas: HTMLCanvasElement, params: MaterialParam
       const B = cross(N, T);
       const hx = dot(H, T);
       const hy = dot(H, B);
-      const hz = NdotH;
-      const denom = (hx * hx) / (ax * ax) + (hy * hy) / (ay * ay) + hz * hz;
+      const denom = (hx * hx) / (ax * ax) + (hy * hy) / (ay * ay) + NdotH * NdotH;
       D = 1 / (Math.PI * ax * ay * denom * denom + 1e-6);
     } else {
       D = a2 / (Math.PI * Math.pow(NdotH * NdotH * (a2 - 1) + 1, 2) + 1e-6);
@@ -278,19 +270,15 @@ export function renderGgxSphere(canvas: HTMLCanvasElement, params: MaterialParam
     const fres = 1 - VdotH;
     const f2 = fres * fres;
     const f5 = f2 * f2 * fres;
-    const F0 = f0[0],
-      F1 = f0[1],
-      F2 = f0[2];
-    const fr0 = F0 + (1 - F0) * f5;
-    const fr1 = F1 + (1 - F1) * f5;
-    const fr2 = F2 + (1 - F2) * f5;
+    const fr0 = f0[0] + (1 - f0[0]) * f5;
+    const fr1 = f0[1] + (1 - f0[1]) * f5;
+    const fr2 = f0[2] + (1 - f0[2]) * f5;
 
     const scale = ((D * G * NdotL) / (4 * NdotV)) * keyScale(L === L1 ? keyStrength : 2.1);
     out[0] += lightColor[0] * fr0 * scale;
     out[1] += lightColor[1] * fr1 * scale;
     out[2] += lightColor[2] * fr2 * scale;
 
-    // Clearcoat second specular lobe
     if (params.clearCoat > 0.001) {
       const Fc = 0.04 + 0.96 * f5;
       const Dc = ccA2 / (Math.PI * Math.pow(NdotH * NdotH * (ccA2 - 1) + 1, 2) + 1e-6);
@@ -306,7 +294,7 @@ export function renderGgxSphere(canvas: HTMLCanvasElement, params: MaterialParam
   };
 
   const specOut: Vec3 = [0, 0, 0];
-  const radius = 0.88;
+  const radius = 0.89;
 
   for (let y = 0; y < size; y++) {
     const ny0 = ((y + 0.5) / size) * 2 - 1;
@@ -325,7 +313,6 @@ export function renderGgxSphere(canvas: HTMLCanvasElement, params: MaterialParam
       const N: Vec3 = [px, py, nz];
       const NdotV = Math.max(nz, 1e-3);
 
-      // F0 with iridescence interference modulation
       const irid = params.iridescence;
       const f0: Vec3 =
         irid > 0.001
@@ -341,13 +328,10 @@ export function renderGgxSphere(canvas: HTMLCanvasElement, params: MaterialParam
           : f0Base;
 
       const coatAtten = 1 - params.clearCoat * 0.32;
-
-      // Direct specular (scaled by coat attenuation)
       specOut[0] = specOut[1] = specOut[2] = 0;
       evalLight(N, L1, cfg.light1Color, f0, specOut);
       evalLight(N, L2, cfg.light2Color, f0, specOut);
 
-      // Diffuse (Lambert + subsurface wrap)
       const wrap = params.subsurface * 0.55;
       const nL1 = Math.max(0, (dot(N, L1) + wrap) / (1 + wrap));
       const nL2 = Math.max(0, (dot(N, L2) + wrap * 0.5) / (1 + wrap * 0.5));
@@ -361,17 +345,15 @@ export function renderGgxSphere(canvas: HTMLCanvasElement, params: MaterialParam
       const diffB =
         base[2] * diffBase * (cfg.light1Color[2] * diffK1 + cfg.light2Color[2] * diffK2);
 
-      // Subsurface warm back-scatter / thickness glow
       const backDot = Math.max(
         0,
-        (1 - NdotV) * 0.85 + Math.max(0, -N[0] * 0.5 + N[1] * 0.35) * 0.45,
+        (1 - NdotV) * 0.85 + Math.max(0, -N[0] * L1[0] - N[1] * L1[1]) * 0.45,
       );
-      const sssGlow = params.subsurface * Math.pow(backDot, 2.4) * 0.46;
-      const sssR = sssGlow * 1.45;
+      const sssGlow = params.subsurface * Math.pow(backDot, 2.3) * 0.48;
+      const sssR = sssGlow * 1.48;
       const sssG = sssGlow * 0.36;
       const sssB = sssGlow * 0.06;
 
-      // Prefiltered environment specular (Fresnel with roughness-aware grazing term)
       const R: Vec3 = [2 * nz * N[0], 2 * nz * N[1], 2 * nz * nz - 1];
       const fres = 1 - NdotV;
       const f2 = fres * fres;
@@ -386,22 +368,20 @@ export function renderGgxSphere(canvas: HTMLCanvasElement, params: MaterialParam
       const envCoat =
         params.clearCoat > 0.001 ? sampleEnv(R, params.clearCoatRoughness, cfg) : [0, 0, 0];
 
-      // Sheen rim glow (cloth fibers catch grazing light)
       const sheenPow = Math.pow(1 - NdotV, 4.6);
-      const sheenK = params.sheen * sheenPow * 1.15;
+      const sheenK = params.sheen * sheenPow * 1.2;
       const sheenColor: Vec3 = [
         Math.min(1, Math.sqrt(base[0]) * 1.35 + 0.06),
         Math.min(1, Math.sqrt(base[1]) * 1.35 + 0.06),
         Math.min(1, Math.sqrt(base[2]) * 1.35 + 0.06),
       ];
 
-      // Diffuse-like multi-bounce metallic fill from soft room interior (prevents dead dark lower hemisphere)
       const fillRefl = sampleEnv(
         [N[0] * 0.35, N[1] * 0.2 - 0.15, N[2]],
         Math.min(1, rough + 0.4),
         cfg,
       );
-      const metalFill = metallic * (1 - params.clearCoat * 0.2) * 0.62;
+      const metalFill = metallic * (1 - params.clearCoat * 0.2) * 0.64;
 
       const ambient = cfg.ambient * 1.5;
       const totalR =
@@ -432,7 +412,7 @@ export function renderGgxSphere(canvas: HTMLCanvasElement, params: MaterialParam
         base[2] * f0[2] * ambient * 2.2 * (1 - metallic * 0.5) +
         sheenColor[2] * sheenK;
 
-      const alphaEdge = Math.max(0, Math.min(1, (1 - Math.sqrt(r2)) * size * radius));
+      const alphaEdge = clamp((1 - Math.sqrt(r2)) * size * radius, 0, 1);
       data[idx] = linearToSrgbByte(aces(totalR));
       data[idx + 1] = linearToSrgbByte(aces(totalG));
       data[idx + 2] = linearToSrgbByte(aces(totalB));
@@ -441,16 +421,4 @@ export function renderGgxSphere(canvas: HTMLCanvasElement, params: MaterialParam
   }
 
   ctx.putImageData(img, 0, 0);
-}
-
-function keyScale(x: number) {
-  return x * 0.26;
-}
-
-export function kelvinHex(kelvin: number): string {
-  const [r, g, b] = kelvinLinear(kelvin);
-  const toByte = (v: number) => Math.round(Math.min(1, Math.pow(v, 1 / 2.2)) * 255);
-  return `#${[toByte(r), toByte(g), toByte(b)]
-    .map((v) => v.toString(16).padStart(2, "0"))
-    .join("")}`;
 }
